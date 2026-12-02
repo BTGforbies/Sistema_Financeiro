@@ -8,7 +8,7 @@ let state = { entries: [], activity: [], visits: [], visitCount: 0 };
 const onPages = location.hostname.endsWith('.github.io');
 let apiBase = '';
 let liveMode = !onPages;
-let token = sessionStorage.getItem('tigas-admin-token') || '';
+let token = sessionStorage.getItem('tigas-admin-session') || '';
 let selectedLog = 'activity';
 const colors = ['#5de4de', '#708fff', '#bd8cff', '#ff9bba', '#f1bb76', '#8ae29d', '#72b9ea', '#d1a3e8'];
 
@@ -132,22 +132,26 @@ document.querySelectorAll('[data-close]').forEach(button => button.addEventListe
 document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); }));
 $('prevMonth').addEventListener('click', () => shiftMonth(-1));
 $('nextMonth').addEventListener('click', () => shiftMonth(1));
-$('adminButton').addEventListener('click', () => {
-  if (token) { token = ''; sessionStorage.removeItem('tigas-admin-token'); render(); }
+$('adminButton').addEventListener('click', async () => {
+  if (token) {
+    await request('/api/logout', { method: 'POST' }).catch(() => {});
+    token = '';
+    sessionStorage.removeItem('tigas-admin-session');
+    render();
+  }
   else { $('adminError').textContent = ''; $('adminDialog').showModal(); $('adminToken').focus(); }
 });
 $('adminForm').addEventListener('submit', async event => {
   event.preventDefault();
   const candidate = $('adminToken').value;
-  token = candidate;
   try {
-    await request('/api/auth');
-    sessionStorage.setItem('tigas-admin-token', candidate);
+    const login = await request('/api/auth', { method: 'POST', body: JSON.stringify({ password: candidate }) });
+    token = login.token;
+    sessionStorage.setItem('tigas-admin-session', token);
     $('adminDialog').close();
     $('adminForm').reset();
     render();
   } catch (error) {
-    token = '';
     $('adminError').textContent = error.message;
   }
 });
@@ -206,6 +210,7 @@ document.querySelectorAll('[data-log]').forEach(button => button.addEventListene
   renderLogs();
 }));
 async function initialize() {
+  sessionStorage.removeItem('tigas-admin-token');
   if (onPages) {
     try {
       const config = await fetch('./config.json', { cache: 'no-store' }).then(response => response.json());
@@ -218,7 +223,13 @@ async function initialize() {
   }
   if (!liveMode) {
     token = '';
-    sessionStorage.removeItem('tigas-admin-token');
+    sessionStorage.removeItem('tigas-admin-session');
+  } else if (token) {
+    try { await request('/api/auth'); }
+    catch {
+      token = '';
+      sessionStorage.removeItem('tigas-admin-session');
+    }
   }
   render();
   await loadState();

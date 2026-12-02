@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFile, mkdir, writeFile, rename } from 'node:fs/promises';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +22,7 @@ if (secret.length < 8) {
 }
 const publicOrigin = process.env.PUBLIC_ORIGIN || 'https://btgforbies.github.io';
 const failedAuth = new Map();
+const sessions = new Map();
 
 let db;
 try {
@@ -49,15 +50,24 @@ const json = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
 };
-function authorized(req) {
-  const candidate = req.headers.authorization?.replace(/^Bearer /, '') || '';
+function passwordMatches(candidate) {
   const a = Buffer.from(candidate);
   const b = Buffer.from(secret);
   return a.length === b.length && timingSafeEqual(a, b);
 }
-function authLimited(req) {
+function authorized(req) {
+  const candidate = req.headers.authorization?.replace(/^Bearer /, '') || '';
+  const expires = sessions.get(candidate);
+  if (!expires) return false;
+  if (expires <= Date.now()) {
+    sessions.delete(candidate);
+    return false;
+  }
+  return true;
+}
+function authLimited(req, password) {
   const key = req.socket.remoteAddress || 'unknown';
-  if (authorized(req)) {
+  if (passwordMatches(password)) {
     failedAuth.delete(key);
     return false;
   }
@@ -140,15 +150,26 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { entries: db.entries, activity: db.activity, visits: db.visits, visitCount: db.visitCount });
       return;
     }
+    if (pathname === '/api/auth' && req.method === 'POST') {
+      const password = String((await body(req)).password || '');
+      if (authLimited(req, password)) return json(res, 429, { error: 'Muitas tentativas. Aguarde 10 minutos.' });
+      if (!passwordMatches(password)) return json(res, 401, { error: 'Senha incorreta.' });
+      if (sessions.size > 500) sessions.clear();
+      const session = randomBytes(32).toString('base64url');
+      sessions.set(session, Date.now() + 12 * 60 * 60_000);
+      return json(res, 200, { token: session });
+    }
     if (pathname === '/api/auth' && req.method === 'GET') {
-      if (authLimited(req)) return json(res, 429, { error: 'Muitas tentativas. Aguarde 10 minutos.' });
       const ok = authorized(req);
-      json(res, ok ? 200 : 401, { ok });
-      return;
+      return json(res, ok ? 200 : 401, { ok });
+    }
+    if (pathname === '/api/logout' && req.method === 'POST') {
+      const candidate = req.headers.authorization?.replace(/^Bearer /, '') || '';
+      sessions.delete(candidate);
+      return json(res, 200, { ok: true });
     }
     if (pathname.startsWith('/api/')) {
-      if (authLimited(req)) return json(res, 429, { error: 'Muitas tentativas. Aguarde 10 minutos.' });
-      if (!authorized(req)) return json(res, 401, { error: 'Senha incorreta.' });
+      if (!authorized(req)) return json(res, 401, { error: 'Faça login para editar.' });
       if (pathname === '/api/entries' && req.method === 'POST') {
         const entry = validateEntry(await body(req));
         db.entries.unshift(entry);
