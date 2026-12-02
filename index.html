@@ -4,46 +4,87 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070b19">
-  <meta name="description" content="Financeiro Tigas: uma visão pública e transparente de entradas, gastos e acessos.">
-  <title>Financeiro Tigas — Visão pública</title>
+  <meta name="description" content="Financeiro Tigas: entradas, saídas e saldo em uma timeline pública.">
+  <title>Financeiro Tigas</title>
   <link rel="stylesheet" href="./styles.css">
-  <script src="./app.js" defer></script>
+  <script src="./app.js" type="module"></script>
 </head>
 <body>
-  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <div class="ambient ambient-one" aria-hidden="true"></div>
+  <div class="ambient ambient-two" aria-hidden="true"></div>
   <div class="shell">
     <aside class="sidebar">
       <a class="brand" href="./" aria-label="Financeiro Tigas, início"><span class="brand-mark">T<span>.</span></span><span>FINANCEIRO<br><strong>TIGAS</strong></span></a>
       <div class="side-label">PAINEL PÚBLICO</div>
       <nav class="side-nav" aria-label="Navegação">
-        <a href="#visao" class="nav-link active"><span>◈</span> Visão geral</a>
-        <a href="#timeline" class="nav-link"><span>⌁</span> Timeline</a>
-        <a href="#transparencia" class="nav-link"><span>◎</span> Transparência</a>
+        <a href="#visao" class="nav-link active"><span aria-hidden="true">◈</span> Visão geral</a>
+        <a href="#timeline" class="nav-link"><span aria-hidden="true">⌁</span> Timeline</a>
+        <a href="#transparencia" class="nav-link"><span aria-hidden="true">◎</span> Acessos e logs</a>
       </nav>
-      <div class="side-bottom"><span class="signal"></span> DADOS ABERTOS<br><small>Entradas, saídas e acessos visíveis a todos.</small></div>
+      <div class="side-bottom">FINANCEIRO TIGAS</div>
     </aside>
     <main class="main">
-      <header class="topbar"><div class="crumb">PAINEL <span>/</span> VISÃO GERAL</div><div class="top-actions"><span class="live"><i></i> VISÃO PÚBLICA</span><button id="adminButton" class="ghost-button">Acesso administrador</button></div></header>
-      <section id="visao" class="intro"><div><p class="overline">CONTROLE FINANCEIRO // VISÃO PÚBLICA</p><h1>O futuro das suas<br><em>finanças é transparente.</em></h1><p class="lead">Acompanhe cada entrada e saída do Financeiro Tigas em uma única linha do tempo pública.</p></div><div class="month-control"><button id="prevMonth" aria-label="Mês anterior">‹</button><span id="monthLabel">—</span><button id="nextMonth" aria-label="Próximo mês">›</button></div></section>
-      <div id="status" class="status" role="status" aria-live="polite" hidden></div>
-      <section class="metrics" aria-label="Resumo do mês">
-        <article class="metric metric-main"><div class="metric-head"><span>SALDO DO MÊS</span><span class="metric-icon">◇</span></div><strong id="balance">R$ 0,00</strong><div class="metric-foot"><span class="spark">↗</span> Entradas menos saídas</div></article>
-        <article class="metric"><div class="metric-head"><span>ENTRADAS</span><span class="metric-icon income">↗</span></div><strong id="income">R$ 0,00</strong><div class="metric-foot">Total recebido no período</div></article>
-        <article class="metric"><div class="metric-head"><span>SAÍDAS</span><span class="metric-icon expense">↘</span></div><strong id="expense">R$ 0,00</strong><div class="metric-foot">Total gasto no período</div></article>
+      <header class="topbar">
+        <div class="crumb">FINANCEIRO TIGAS</div>
+        <div class="top-actions"><span class="live">VISÃO PÚBLICA</span><button id="adminButton" class="ghost-button" disabled>Entrar com senha</button></div>
+      </header>
+      <section id="visao" class="intro">
+        <div><p class="overline">SEU FINANCEIRO</p><h1>Visão geral<span class="heading-dot">.</span></h1><p class="lead">Entradas, saídas e saldo do mês.</p></div>
+        <div class="month-control" aria-label="Selecionar mês"><button id="prevMonth" aria-label="Mês anterior">‹</button><span id="monthLabel" aria-live="polite">—</span><button id="nextMonth" aria-label="Próximo mês">›</button></div>
       </section>
-      <section class="content-grid">
+      <div id="status" class="status" role="status" aria-live="polite" hidden><span id="statusText"></span><button id="retryButton" class="text-button">Tentar novamente</button></div>
+      <section class="metrics" aria-label="Resumo do mês">
+        <article class="metric metric-main"><div class="metric-head"><span>SALDO DO MÊS</span><span class="metric-icon" aria-hidden="true">◇</span></div><strong id="balance">—</strong><div class="metric-foot">Entradas menos saídas</div></article>
+        <article class="metric"><div class="metric-head"><span>ENTRADAS</span><span class="metric-icon income" aria-hidden="true">↗</span></div><strong id="income">—</strong><div class="metric-foot">Total recebido</div></article>
+        <article class="metric"><div class="metric-head"><span>SAÍDAS</span><span class="metric-icon expense" aria-hidden="true">↘</span></div><strong id="expense">—</strong><div class="metric-foot">Total gasto</div></article>
+      </section>
+      <div class="content-grid">
         <div class="left-column">
-          <section id="timeline" class="panel timeline-panel"><div class="section-head"><div><p class="overline">FLUXO FINANCEIRO</p><h2>Timeline <span>do mês</span></h2></div><button id="addButton" class="primary-button" hidden>＋ Novo lançamento</button></div><div id="timelineList" class="timeline-list"></div></section>
+          <section id="timeline" class="panel timeline-panel">
+            <div class="section-head"><div><p class="overline" id="timelineCount">MOVIMENTAÇÕES</p><h2>Timeline <span>do mês</span></h2></div><button id="addButton" class="primary-button" hidden>+ Novo lançamento</button></div>
+            <div id="timelineList" class="timeline-list"><div class="empty" role="status">Carregando lançamentos…</div></div>
+          </section>
         </div>
         <div class="right-column">
-          <section class="panel chart-panel"><div class="section-head"><div><p class="overline">ANÁLISE DE DADOS</p><h2>Distribuição</h2></div><span class="tiny-tag">SAÍDAS</span></div><div class="donut-row"><div id="donut" class="donut"><div class="donut-core"><small>TOTAL</small><strong id="donutTotal">R$ 0</strong></div></div></div><div id="legend" class="legend"></div></section>
-          <section id="transparencia" class="panel transparency-panel"><div class="section-head"><div><p class="overline">REGISTRO ABERTO</p><h2>Transparência</h2></div><span class="tiny-tag">PÚBLICO</span></div><div class="access-total"><span>ACESSOS REGISTRADOS</span><strong id="visitCount">0</strong></div><div class="log-tabs"><button class="log-tab active" data-log="activity">Atividades</button><button class="log-tab" data-log="visits">Acessos</button></div><div id="logList" class="log-list"></div><p class="privacy-note" id="privacyNote">Os acessos são anônimos. Nenhum IP é exibido ou armazenado.</p></section>
+          <section class="panel chart-panel">
+            <div class="section-head"><div><p class="overline">SAÍDAS DO MÊS</p><h2>Por categoria</h2></div></div>
+            <div class="donut-row"><div id="donut" class="donut" role="img" aria-label="Distribuição das saídas por categoria"><div class="donut-core"><small>TOTAL</small><strong id="donutTotal">—</strong></div></div></div>
+            <div id="legend" class="legend"></div>
+          </section>
+          <section id="transparencia" class="panel transparency-panel">
+            <div class="section-head"><div><p class="overline">REGISTRO PÚBLICO</p><h2>Acessos e logs</h2></div></div>
+            <div class="access-total"><span>ACESSOS</span><strong id="visitCount">—</strong></div>
+            <div class="log-tabs"><button class="log-tab active" data-log="activity" aria-pressed="true">Atividades</button><button class="log-tab" data-log="visits" aria-pressed="false">Acessos</button></div>
+            <div id="logList" class="log-list"><div class="empty" role="status">Carregando registros…</div></div>
+            <button id="moreLogs" class="text-button more-logs" hidden>Carregar mais</button>
+          </section>
         </div>
-      </section>
-      <footer>FINANCEIRO TIGAS <span>◇</span> VISIBILIDADE TOTAL DOS DADOS FINANCEIROS</footer>
+      </div>
+      <footer>FINANCEIRO TIGAS</footer>
     </main>
   </div>
-  <dialog id="adminDialog"><form id="adminForm" class="dialog-content"><button type="button" class="dialog-close" data-close aria-label="Fechar">×</button><p class="overline">EDIÇÃO COMPARTILHADA</p><h2>Desbloquear edição</h2><p>Os dados são públicos. Qualquer pessoa com a senha pode criar ou excluir lançamentos, usando qualquer navegador ou e-mail.</p><label for="adminToken">Senha de edição</label><input id="adminToken" type="password" autocomplete="off" required minlength="8" placeholder="Digite a senha"><button class="primary-button" type="submit">Entrar no painel</button><span id="adminError" class="field-error" role="alert"></span></form></dialog>
-  <dialog id="entryDialog"><form id="entryForm" class="dialog-content"><button type="button" class="dialog-close" data-close aria-label="Fechar">×</button><p class="overline">MOVIMENTAÇÃO FINANCEIRA</p><h2 id="entryDialogTitle">Adicionar lançamento</h2><div class="type-switch"><label><input type="radio" name="type" value="expense" checked><span>↘ Saída</span></label><label><input type="radio" name="type" value="income"><span>↗ Entrada</span></label></div><label for="entryTitle">Descrição</label><input id="entryTitle" name="title" maxlength="80" required placeholder="Ex.: Aluguel, salário, mercado"><div class="field-grid"><div><label for="entryAmount">Valor (R$)</label><input id="entryAmount" name="amount" type="number" min="0.01" max="1000000000000" step="0.01" inputmode="decimal" required placeholder="0,00"></div><div><label for="entryDate">Data</label><input id="entryDate" name="date" type="date" required></div></div><label for="entryCategory">Categoria</label><input id="entryCategory" name="category" maxlength="40" list="categories" required placeholder="Ex.: Moradia"><datalist id="categories"><option>Moradia</option><option>Alimentação</option><option>Transporte</option><option>Saúde</option><option>Lazer</option><option>Educação</option><option>Salário</option><option>Outros</option></datalist><label for="entryNote">Observação (opcional)</label><input id="entryNote" name="note" maxlength="240" placeholder="Detalhes do lançamento"><label class="check"><input id="entryRecurring" name="recurring" type="checkbox"> Repetir todos os meses a partir da data</label><button class="primary-button" type="submit">Salvar lançamento</button><span id="entryError" class="field-error" role="alert"></span></form></dialog>
+  <dialog id="adminDialog" aria-labelledby="adminTitle">
+    <form id="adminForm" class="dialog-content">
+      <button type="button" class="dialog-close" data-close aria-label="Fechar">×</button>
+      <p class="overline">ACESSO DE EDIÇÃO</p><h2 id="adminTitle">Entrar com senha</h2>
+      <p>Use a senha compartilhada para adicionar, editar e excluir lançamentos.</p>
+      <label for="adminToken">Senha</label><input id="adminToken" type="password" autocomplete="current-password" required placeholder="Digite a senha">
+      <button id="loginSubmit" class="primary-button" type="submit">Entrar</button><span id="adminError" class="field-error" role="alert"></span>
+    </form>
+  </dialog>
+  <dialog id="entryDialog" aria-labelledby="entryDialogTitle">
+    <form id="entryForm" class="dialog-content">
+      <button type="button" class="dialog-close" data-close aria-label="Fechar">×</button>
+      <p class="overline">MOVIMENTAÇÃO</p><h2 id="entryDialogTitle">Adicionar lançamento</h2>
+      <div class="type-switch"><label><input type="radio" name="type" value="expense" checked><span>Saída</span></label><label><input type="radio" name="type" value="income"><span>Entrada</span></label></div>
+      <label for="entryTitle">Descrição</label><input id="entryTitle" name="title" maxlength="80" required placeholder="Ex.: Salário, aluguel, mercado">
+      <div class="field-grid"><div><label for="entryAmount">Valor (R$)</label><input id="entryAmount" name="amount" type="number" min="0.01" max="1000000000000" step="0.01" inputmode="decimal" required placeholder="0,00"></div><div><label for="entryDate">Data</label><input id="entryDate" name="date" type="date" required></div></div>
+      <label for="entryCategory">Categoria</label><input id="entryCategory" name="category" maxlength="40" list="categories" required placeholder="Escolha ou escreva uma categoria"><datalist id="categories"></datalist>
+      <label for="entryNote">Observação (opcional)</label><input id="entryNote" name="note" maxlength="240">
+      <label class="check"><input id="entryRecurring" name="recurring" type="checkbox"> Repetir a cada mês</label>
+      <button id="entrySubmit" class="primary-button" type="submit">Salvar lançamento</button><span id="entryError" class="field-error" role="alert"></span>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

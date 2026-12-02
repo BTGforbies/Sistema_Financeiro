@@ -5,3 +5,25 @@
 @media(max-width:650px){.topbar{height:70px}.top-actions{gap:8px}.live{display:none}.intro{display:block;padding:33px 0 25px}.intro h1{font-size:38px}.month-control{width:max-content;margin-top:24px}.metrics{grid-template-columns:1fr 1fr}.metric-main{grid-column:1/-1}.metric{min-height:122px;padding:18px}.metric-main{min-height:135px}.metric strong{font-size:23px;margin:16px 0 9px}.content-grid{grid-template-columns:1fr}.panel{padding:20px}.section-head h2{font-size:19px}.event{gap:8px;padding:11px}.event-value{font-size:12px}.event-icon{width:32px;height:32px}.lead{font-size:13px}footer{line-height:1.7}}
 @media(max-width:390px){.main{padding:0 14px 20px}.intro h1{font-size:33px}.metric strong{font-size:19px}.metric-head{font-size:9px}.section-head{align-items:start}.primary-button{padding:10px;font-size:11px}.event-icon{display:none}.field-grid{grid-template-columns:1fr}}
 .edit-button{background:transparent;border:0;color:#698098;font-size:16px;padding:4px}.edit-button:hover{color:#60e5e2}
+[hidden]{display:none!important}
+button:disabled{opacity:.55;cursor:wait}
+.heading-dot{color:#6be8e3}
+.negative{color:#ff91aa}
+.text-button{background:none;border:0;color:#79e5e0;text-decoration:underline;text-underline-offset:3px;font-size:.875rem;padding:6px 0;cursor:pointer}
+.status{display:flex;align-items:center;justify-content:space-between;gap:16px;line-height:1.5}
+.status .text-button{color:inherit;white-space:nowrap}
+.event-note{color:#9aaec8;font-size:.875rem;line-height:1.5;overflow-wrap:anywhere;margin-top:5px}
+.chart-empty{font-size:.875rem;text-align:center;color:#8e9db5}
+.more-logs{display:block;margin:12px auto 0}
+.toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);z-index:10;max-width:calc(100% - 32px);background:#163d4e;border:1px solid #4aabb0;border-radius:11px;box-shadow:0 10px 35px #0007;color:#e1fffb;padding:14px 20px;font-size:.875rem;line-height:1.5}
+.overline,.side-label{font-size:.75rem}
+.nav-link,.ghost-button,.month-control span,.primary-button,.event-title,.legend-row,.legend-row strong,.log-tab,.log-item strong,.dialog-content label{font-size:.875rem}
+.lead{font-size:1rem}
+.metric-foot,.metric-head,.event-detail,.log-item small,.access-total span,.dialog-content p:not(.overline),.field-error{font-size:.8125rem}
+.dialog-content input{font-size:1rem}
+.month-control span{min-width:150px}
+.donut-core strong{font-size:1.05rem;max-width:118px;overflow-wrap:anywhere;text-align:center}
+.type-switch input:focus-visible+span{outline:2px solid #54e6f3;outline-offset:3px}
+.event-value{font-size:.875rem}
+@media(max-width:650px){.section-head{flex-wrap:wrap}.status{align-items:flex-start;flex-direction:column;gap:4px}.event{display:grid;grid-template-columns:32px minmax(0,1fr) auto auto}.event-icon{grid-row:1/3}.event-main{grid-column:2}.event-value{grid-column:2;grid-row:2}.edit-button{grid-column:3;grid-row:1/3}.delete-button{grid-column:4;grid-row:1/3}.event:not(:has(.edit-button)) .event-main{grid-column:2/5}.event:not(:has(.edit-button)) .event-value{grid-column:2/5}.crumb{font-size:.7rem}.ghost-button{padding:9px 11px}.toast{bottom:16px}}
+@media(max-width:390px){.event-icon{display:grid}.main{padding:0 14px 20px}.intro h1{font-size:38px}.event-title,.legend-row{font-size:.875rem}}

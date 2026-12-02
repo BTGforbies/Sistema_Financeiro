@@ -1,28 +1,31 @@
 # Financeiro Tigas
 
-Painel financeiro público com timeline, entradas, saídas, recorrências e registros anônimos de acesso. Qualquer visitante pode ler os dados financeiros e logs. Criar, editar ou excluir lançamentos exige apenas uma senha compartilhada; não há vínculo com e-mail.
+[Abrir o painel](https://btgforbies.github.io/Sistema_Financeiro/)
 
-## Rodar localmente
+Entradas, saídas, recorrências, saldo mensal e registros públicos de acesso. A edição usa uma senha compartilhada e não depende de e-mail. A senha é validada no servidor; os arquivos públicos não contêm seu valor.
 
-Requer Node.js 18 ou superior. Não há dependências para instalar.
+## Dados
+
+O painel no GitHub Pages usa a API indicada em `config.json`. A API em `api/worker.js` grava os lançamentos e o histórico em um banco D1 persistente, que permanece separado das publicações de código. Cada alteração e seu registro são salvos na mesma transação. Edições com uma versão antiga do lançamento são recusadas para evitar sobrescrever mudanças de outro acesso. Exclusões podem ser restauradas em **Atividades** por quem entrar com a senha.
+
+Os valores e logs são públicos. Os acessos não têm vínculo com e-mail e não guardam IP no histórico. As sessões de edição duram até 12 horas; as tentativas incorretas de senha têm limite.
+
+## Desenvolvimento local
+
+Use Node.js 24.15 ou superior compatível com as dependências do projeto.
 
 ```powershell
-$env:ADMIN_PASSWORD = 'sua-senha-de-edicao'
+npm ci
+npm test
 npm start
 ```
 
-Abra `http://localhost:3000`. Use **Entrar com senha** para cadastrar, editar e excluir entradas e saídas. Para trocar a porta, defina `PORT`. O arquivo `.env` local também pode definir `ADMIN_PASSWORD` sem entrar no Git.
+Configure `ADMIN_PASSWORD` no ambiente ou no arquivo local `.env`, que está fora do Git. Abra `http://localhost:3000`. O servidor local utiliza a mesma API e grava em `data/finance.sqlite`; a pasta `data` também está fora do Git. Se houver `data/finance.json` da versão anterior, os registros são copiados para o banco na primeira inicialização e o arquivo original é preservado.
 
-Os dados ficam em `data/finance.json`, criado automaticamente. Essa pasta e o arquivo `.env` estão fora do Git. Faça backup da pasta `data` antes de mover o serviço. Em produção, use HTTPS, configure `ADMIN_PASSWORD` como variável secreta no provedor e use armazenamento persistente para a pasta `data`.
+Os testes cobrem autenticação, formulários, leitura em dois navegadores simulados, persistência após reinicialização, edições simultâneas, restauração, recorrências e totais em centavos.
 
-## GitHub Pages
+## Publicação
 
-A página pública é publicada a partir da raiz da branch `main`. Enquanto `config.json` tiver `apiBase` vazio, o painel lê `public-data.json` e funciona somente para consulta. Para divulgar lançamentos nesse modo, atualize o JSON e faça um commit. O GitHub Pages sozinho não executa a API Node nem registra os acessos de visitantes.
+O GitHub Pages publica a raiz da branch `main`. A API possui sua configuração de hospedagem em `api/.openai/hosting.json`, com o banco `DB`. Configure `ADMIN_PASSWORD` como segredo e `PUBLIC_ORIGIN` como a origem do Pages na hospedagem da API. O comando `node scripts/build.mjs`, executado em `api`, gera o Worker para publicação.
 
-Para usar a senha compartilhada no Pages, hospede a API em um serviço compatível com Node e disco persistente. Configure `ADMIN_PASSWORD` no serviço e coloque a URL HTTPS da API em `config.json`, por exemplo `"apiBase": "https://seu-servidor.example"`. O servidor permite chamadas do Pages pelo domínio configurado em `PUBLIC_ORIGIN` (padrão: `https://btgforbies.github.io`). O comando de inicialização é `npm start`. Nunca coloque a senha em `config.json` ou em arquivos publicados.
-
-## Privacidade e acesso
-
-No servidor Node, entradas, saídas, valores, títulos, categorias, observações, histórico de criação e exclusão, horários de acesso e contagem de visitas são públicos pela API `/api/state`. No modo de consulta do GitHub Pages, os dados presentes em `public-data.json` são públicos. Não cadastre dados que não queira divulgar. A aplicação Node não persiste IP ou identificador do visitante no histórico; usa o endereço de rede temporariamente para limitar tentativas de senha. A senha fica apenas na configuração privada do servidor. Após o login, o navegador guarda uma sessão temporária de até 12 horas. Quem souber a senha pode alterar e excluir todos os lançamentos.
-
-O arquivo antigo `meu-mes.html` permanece apenas na cópia local e não entra no repositório. Seus dados anteriores estavam no `localStorage` daquele navegador e não são enviados automaticamente para a nova API; recadastre o que desejar tornar público.
+O arquivo local original `meu-mes.html` e os arquivos de dados anteriores são preservados. O painel publicado utiliza o banco compartilhado; os arquivos antigos não substituem esse banco a cada deploy.

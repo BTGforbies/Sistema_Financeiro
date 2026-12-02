@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --experimental-test-isolation=none --test api/api.test.js tests/finance.test.js tests/interface.test.js"
   },
-  "engines": { "node": ">=18" }
+  "engines": { "node": "^24.15.0 || >=26.0.0" },
+  "devDependencies": { "jsdom": "31.0.1" }
 }
