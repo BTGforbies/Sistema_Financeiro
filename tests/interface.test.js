@@ -47,6 +47,7 @@ test('login, formulário, edição, exclusão e leitura em outro navegador usam 
     a.element('adminToken').value = env.ADMIN_PASSWORD;
     a.submit('adminForm');
     await until(() => !a.element('addButton').hidden);
+    a.element('dashboardTab').click();
     a.element('addButton').click();
     a.element('entryTitle').value = 'Salário de teste';
     a.window.document.querySelector('[name=type][value=income]').checked = true;
@@ -60,6 +61,7 @@ test('login, formulário, edição, exclusão e leitura em outro navegador usam 
     assert.match(a.element('income').textContent, /1\.250,75/);
     b.refresh();
     await until(() => b.element('timelineList').textContent.includes('Salário de teste'));
+    b.element('dashboardTab').click();
     assert.equal(b.window.document.querySelectorAll('[data-edit]').length, 0);
     a.window.document.querySelector('[data-edit]').click();
     a.element('entryAmount').value = '1400';
@@ -78,4 +80,77 @@ test('login, formulário, edição, exclusão e leitura em outro navegador usam 
     assert.equal(a.window.sessionStorage.getItem('tigas-admin-session'), null);
     assert.match(a.element('income').textContent, /1\.400,00/);
   } finally { a.close(); b.close(); db.close(); }
+});
+
+test('salário em destaque, contas fixas e categorias salvam os valores no mês correto', async () => {
+  const db = new LocalD1(':memory:');
+  db.sqlite.exec(await readFile(new URL('../api/drizzle/0000_finance.sql', import.meta.url), 'utf8'));
+  const a = openBrowser({ DB: db, ADMIN_PASSWORD: 'password-for-tests' });
+  const changeSalary = value => {
+    a.element('salaryAmount').value = value;
+    a.element('salaryAmount').dispatchEvent(new a.window.Event('input', { bubbles: true }));
+    a.submit('salaryForm');
+  };
+  try {
+    await until(() => !a.element('editSalary').disabled);
+    assert.equal(a.element('salaryAmount').disabled, true);
+    a.element('editSalary').click();
+    a.element('adminToken').value = 'password-for-tests';
+    a.submit('adminForm');
+    await until(() => !a.element('salaryAmount').disabled);
+    changeSalary('5000');
+    await until(() => /5\.000,00/.test(a.element('balance').textContent) && !a.element('salarySave').disabled);
+    changeSalary('5200');
+    await until(() => /5\.200,00/.test(a.element('balance').textContent) && !a.element('salarySave').disabled);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM entries').get().total, 1);
+    assert.equal(db.sqlite.prepare('SELECT version FROM entries').get().version, 2);
+    a.element('addFixed').click();
+    assert.equal(a.element('entryRecurring').checked, true);
+    assert.equal(a.element('entryCategory').tagName, 'SELECT');
+    a.element('entryTitle').value = 'Internet';
+    a.element('entryAmount').value = '150';
+    a.element('entryCategory').value = '__new';
+    a.element('entryCategory').dispatchEvent(new a.window.Event('change', { bubbles: true }));
+    assert.equal(a.element('newCategoryField').hidden, false);
+    a.element('newCategory').value = 'Serviços';
+    a.submit('entryForm');
+    await until(() => a.element('fixedList').textContent.includes('Internet') && !a.element('entrySubmit').disabled);
+    assert.match(a.element('heroFixed').textContent, /150,00/);
+    assert.equal(a.element('expenseCount').textContent, '0 lançamentos');
+    a.element('addExpense').click();
+    assert.equal(a.element('entryRecurring').checked, false);
+    a.element('entryTitle').value = 'Compras do mês';
+    a.element('entryAmount').value = '300';
+    a.element('entryCategory').value = 'Mercado';
+    a.submit('entryForm');
+    await until(() => /4\.750,00/.test(a.element('balance').textContent) && !a.element('entrySubmit').disabled);
+    assert.match(a.element('expenseList').textContent, /Compras do mês/);
+    assert.match(a.element('categoryBars').textContent, /Serviços/);
+    a.element('nextMonth').click();
+    assert.equal(a.element('salaryAmount').value, '');
+    assert.match(a.element('balance').textContent, /150,00/);
+    changeSalary('5400');
+    await until(() => /5\.250,00/.test(a.element('balance').textContent) && !a.element('salarySave').disabled);
+    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS total FROM entries WHERE category = 'Salário'").get().total, 2);
+    a.element('prevMonth').click();
+    assert.equal(a.element('salaryAmount').value, '5200');
+    assert.match(a.element('balance').textContent, /4\.750,00/);
+    a.element('dashboardTab').click();
+    assert.equal(a.element('dashboardPanel').hidden, false);
+    assert.equal(a.element('dataPanel').hidden, true);
+    assert.match(a.element('income').textContent, /5\.200,00/);
+    a.element('logsTab').click();
+    assert.equal(a.element('logsPanel').hidden, false);
+    assert.equal(a.element('dashboardPanel').hidden, true);
+    a.element('dataTab').click();
+    a.element('addIncome').click();
+    assert.equal(a.element('entryCategory').value, 'Outros');
+    a.element('entryTitle').value = 'Freela';
+    a.element('entryAmount').value = '250';
+    a.submit('entryForm');
+    await until(() => a.element('otherIncomeList').textContent.includes('Freela') && !a.element('entrySubmit').disabled);
+    assert.equal(a.element('salaryAmount').value, '5200');
+    assert.match(a.element('heroOther').textContent, /250,00/);
+    assert.match(a.element('balance').textContent, /5\.000,00/);
+  } finally { a.close(); db.close(); }
 });

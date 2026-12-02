@@ -3,7 +3,11 @@ import { monthKey, entriesForMonth, calculateTotals } from './finance-model.js';
 const $ = id => document.getElementById(id);
 const money = value => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-const colors = ['#5de4de', '#708fff', '#bd8cff', '#ff9bba', '#f1bb76', '#8ae29d', '#72b9ea', '#d1a3e8'];
+const colors = ['#62b4ff', '#6f89ff', '#9b8dff', '#5ce0df', '#e6a4e8', '#f4b47e', '#75cfc2', '#8bafd8'];
+const defaultCategories = ['Transporte', 'Lanche', 'Mercado', 'Moradia', 'Saúde', 'Lazer', 'Educação', 'Salário', 'Outros'];
+const normalized = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const isSalary = entry => entry.type === 'income' && (normalized(entry.category) === 'salario' || normalized(entry.title) === 'salario');
+const salaryDrafts = new Map();
 const storage = {
   get(key) { try { return sessionStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { sessionStorage.setItem(key, value); } catch {} },
@@ -22,6 +26,9 @@ let hasMoreLogs = false;
 let entryId = null;
 let entryVersion = null;
 let resumeForm = false;
+let resumeNewEntry = null;
+let focusSalaryAfterLogin = false;
+let displayedSalary = null;
 
 function status(message = '') {
   $('statusText').textContent = message;
@@ -77,20 +84,71 @@ function render() {
   $('adminButton').disabled = !ready;
   $('adminButton').textContent = token ? 'Sair da edição' : 'Entrar com senha';
   $('addButton').hidden = !token || !ready;
+  for (const id of ['addFixed', 'addExpense', 'editSalary']) $(id).disabled = !ready;
+  $('salaryAmount').disabled = !token || !ready;
+  $('salaryActions').hidden = !token || !ready;
   if (!state) return;
   const entries = entriesForMonth(state.entries, month);
   const totals = calculateTotals(entries);
+  const salaries = entries.filter(isSalary);
+  const primarySalary = salaries.slice().sort((a, b) => Number(a.recurring) - Number(b.recurring) || b.createdAt.localeCompare(a.createdAt))[0] || null;
+  const fixed = entries.filter(entry => entry.type === 'expense' && entry.recurring);
+  const expenses = entries.filter(entry => entry.type === 'expense' && !entry.recurring);
+  const otherIncome = entries.filter(entry => entry.type === 'income' && entry.id !== primarySalary?.id);
+  const sum = rows => rows.reduce((total, entry) => total + Math.round(entry.amount * 100), 0) / 100;
+  $('heroSalary').textContent = money(sum(salaries));
+  $('heroFixed').textContent = money(sum(fixed));
+  $('heroSpent').textContent = money(sum(expenses));
+  const otherTotal = sum(entries.filter(entry => entry.type === 'income' && !isSalary(entry)));
+  $('heroOtherWrap').hidden = !otherTotal;
+  $('heroOther').textContent = money(otherTotal);
+  const draft = token && salaryDrafts.get(month);
+  if (!draft) displayedSalary = primarySalary;
+  $('salaryAmount').value = draft ? draft.value : primarySalary?.amount ?? '';
+  $('salarySubtitle').textContent = primarySalary?.recurring ? `Recebimento mensal desde ${formatDate(primarySalary.date)}` : 'Valor recebido neste mês';
+  $('editSalary').textContent = token && primarySalary ? 'Detalhes' : 'Editar';
+  $('fixedList').innerHTML = fixed.length ? fixed.map(recordMarkup).join('') : empty('Nenhuma conta fixa', 'Adicione aluguel, internet ou outra despesa mensal.', '▣');
+  $('otherIncomeSection').hidden = !otherIncome.length;
+  $('otherIncomeList').innerHTML = otherIncome.map(recordMarkup).join('');
+  $('expenseCount').textContent = `${expenses.length} ${expenses.length === 1 ? 'lançamento' : 'lançamentos'}`;
+  $('expenseList').innerHTML = expenses.length ? `<div class="card">${expenses.map(recordMarkup).join('')}</div>` : empty('Nenhum gasto registrado', 'Suas compras aparecerão aqui.', '◈');
   $('balance').textContent = money(totals.balance);
   $('balance').classList.toggle('negative', totals.balance < 0);
   $('income').textContent = money(totals.income);
   $('expense').textContent = money(totals.expense);
+  $('dashboardBalance').textContent = money(totals.balance);
+  const percent = totals.income > 0 ? Math.round(totals.expense / totals.income * 100) : 0;
+  $('usedPercent').textContent = totals.income ? `${percent}%` : '—';
+  $('usedProgress').classList.toggle('over', totals.balance < 0);
+  $('usedProgress').querySelector('i').style.width = `${Math.min(percent, 100)}%`;
+  $('usedAmount').textContent = `${money(totals.expense)} usados`;
+  $('salaryLimit').textContent = `de ${money(totals.income)}`;
+  $('quickInsight').textContent = !totals.income ? 'Preencha seu salário para começar a acompanhar o mês.'
+    : totals.balance < 0 ? `Os gastos passaram das entradas em ${money(Math.abs(totals.balance))}.`
+      : `Você tem ${money(totals.balance)} disponíveis neste mês.`;
   $('visitCount').textContent = new Intl.NumberFormat('pt-BR').format(state.visitCount);
   $('timelineCount').textContent = `${entries.length} ${entries.length === 1 ? 'lançamento' : 'lançamentos'}`;
   renderTimeline(entries);
   renderChart(entries, totals.expense);
   renderLogs();
-  const categories = [...new Set(['Moradia', 'Alimentação', 'Transporte', 'Saúde', 'Lazer', 'Educação', 'Salário', 'Outros', ...state.entries.map(entry => entry.category)])];
-  $('categories').innerHTML = categories.map(category => `<option value="${escapeHtml(category)}"></option>`).join('');
+  if (!$('entryDialog').open) populateCategories();
+}
+function empty(title, description, symbol = '◇') {
+  return `<div class="empty"><span class="empty-icon" aria-hidden="true">${symbol}</span><strong>${title}</strong><p>${description}</p></div>`;
+}
+function formatDate(value) {
+  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
+}
+function recordMarkup(entry) {
+  const symbols = { Transporte: '◉', Lanche: '☕', Mercado: '▦', Moradia: '⌂', Saúde: '✚', Lazer: '✦', Educação: '▤' };
+  const note = entry.note ? `<div class="event-note">${escapeHtml(entry.note)}</div>` : '';
+  const buttons = token ? `<button class="edit-button" data-edit="${escapeHtml(entry.id)}" aria-label="Editar ${escapeHtml(entry.title)}">Editar</button><button class="delete-button" data-delete="${escapeHtml(entry.id)}" aria-label="Excluir ${escapeHtml(entry.title)}">Excluir</button>` : '';
+  return `<div class="record ${entry.type}"><span class="record-icon" aria-hidden="true">${entry.type === 'income' ? '+' : symbols[entry.category] || '◇'}</span><div class="record-main"><div class="event-title">${escapeHtml(entry.title)}</div><div class="event-detail">${escapeHtml(entry.category)} · ${entry.recurring ? 'Todo mês' : formatDate(entry.shownDate || entry.date)}</div>${note}</div><div class="record-right"><strong>${entry.type === 'income' ? '+' : '−'} ${money(entry.amount)}</strong><div class="record-actions">${buttons}</div></div></div>`;
+}
+function populateCategories(selected = 'Outros') {
+  const categories = [...new Set([...defaultCategories, ...(state?.entries || []).map(entry => entry.category), selected])].filter(value => value && value !== '__new');
+  $('entryCategory').innerHTML = categories.map(category => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('') + '<option value="__new">+ Nova categoria</option>';
+  $('entryCategory').value = selected;
 }
 function renderTimeline(entries) {
   if (!entries.length) {
@@ -120,6 +178,7 @@ function renderChart(entries, total) {
   if (!sorted.length) {
     $('donut').style.background = 'conic-gradient(#26334c 0 100%)';
     $('legend').innerHTML = '<p class="chart-empty">Nenhuma saída neste mês.</p>';
+    $('categoryBars').innerHTML = '<p class="chart-empty">Suas categorias aparecerão após o primeiro gasto.</p>';
     return;
   }
   let position = 0;
@@ -129,6 +188,7 @@ function renderChart(entries, total) {
     return `${colors[index % colors.length]} ${start}% ${position}%`;
   }).join(',')})`;
   $('legend').innerHTML = sorted.map(([name, cents], index) => `<div class="legend-row"><i style="background:${colors[index % colors.length]}"></i><span>${escapeHtml(name)}</span><strong>${Math.round(cents / (total * 100) * 100)}%</strong></div>`).join('');
+  $('categoryBars').innerHTML = sorted.map(([name, cents], index) => `<div class="category-bar"><div><span>${escapeHtml(name)}</span><strong>${money(cents / 100)}</strong></div><div class="bar-track"><i style="width:${cents / sorted[0][1] * 100}%;background:${colors[index % colors.length]}"></i></div></div>`).join('');
 }
 function formatTime(value) {
   return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
@@ -157,11 +217,17 @@ async function loadLogs(append = false) {
   } catch (error) { status(error.message); }
   finally { button.disabled = false; }
 }
-function openEntry(entry = null) {
+function openEntry(entry = null, kind = 'expense') {
   $('entryForm').reset();
   entryId = entry?.id || crypto.randomUUID();
   entryVersion = entry?.version || null;
-  $('entryDialogTitle').textContent = entry ? 'Editar lançamento' : 'Adicionar lançamento';
+  $('entryDialogTitle').textContent = entry ? 'Editar lançamento' : kind === 'fixed' ? 'Nova conta fixa' : kind === 'income' ? 'Nova entrada' : 'Novo gasto';
+  populateCategories(entry?.category || (kind === 'fixed' ? 'Moradia' : 'Outros'));
+  $('newCategoryField').hidden = true;
+  $('newCategory').disabled = true;
+  $('newCategory').required = false;
+  $('entryForm').querySelector(`[name="type"][value="${kind === 'income' ? 'income' : 'expense'}"]`).checked = true;
+  $('entryRecurring').checked = kind === 'fixed';
   $('entryDate').value = entry?.date || (month === monthKey(new Date()) ? new Date().toLocaleDateString('sv-SE') : `${month}-01`);
   if (entry) {
     $('entryForm').querySelector(`[name="type"][value="${entry.type}"]`).checked = true;
@@ -183,11 +249,11 @@ function openLogin() {
 $('retryButton').addEventListener('click', () => initialize());
 $('prevMonth').addEventListener('click', () => {
   const [year, number] = month.split('-').map(Number);
-  month = monthKey(new Date(year, number - 2, 1)); render();
+  month = monthKey(new Date(year, number - 2, 1)); $('salaryError').textContent = ''; render();
 });
 $('nextMonth').addEventListener('click', () => {
   const [year, number] = month.split('-').map(Number);
-  month = monthKey(new Date(year, number, 1)); render();
+  month = monthKey(new Date(year, number, 1)); $('salaryError').textContent = ''; render();
 });
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => {
   if (!saving) button.closest('dialog').close();
@@ -214,10 +280,62 @@ $('adminForm').addEventListener('submit', async event => {
     $('adminForm').reset();
     render();
     if (resumeForm) { resumeForm = false; $('entryDialog').showModal(); }
+    else if (resumeNewEntry) { const kind = resumeNewEntry; resumeNewEntry = null; openEntry(null, kind); }
+    else if (focusSalaryAfterLogin) { focusSalaryAfterLogin = false; $('salaryAmount').focus(); }
   } catch (error) { $('adminError').textContent = error.message; }
   finally { button.disabled = false; }
 });
-$('addButton').addEventListener('click', () => openEntry());
+function addEntry(kind) {
+  if (token) openEntry(null, kind);
+  else { resumeNewEntry = kind; openLogin(); }
+}
+$('addButton').addEventListener('click', () => addEntry('expense'));
+$('addExpense').addEventListener('click', () => addEntry('expense'));
+$('addFixed').addEventListener('click', () => addEntry('fixed'));
+$('addIncome').addEventListener('click', () => addEntry('income'));
+$('editSalary').addEventListener('click', () => {
+  if (!token) { focusSalaryAfterLogin = true; openLogin(); }
+  else if (displayedSalary) openEntry(displayedSalary);
+  else $('salaryAmount').focus();
+});
+$('entryCategory').addEventListener('change', () => {
+  const custom = $('entryCategory').value === '__new';
+  $('newCategoryField').hidden = !custom;
+  $('newCategory').disabled = !custom;
+  $('newCategory').required = custom;
+  if (custom) $('newCategory').focus();
+});
+$('salaryAmount').addEventListener('input', () => {
+  const previous = salaryDrafts.get(month);
+  salaryDrafts.set(month, { value: $('salaryAmount').value, entry: previous ? previous.entry : displayedSalary, id: previous?.id || displayedSalary?.id || crypto.randomUUID() });
+});
+$('salaryForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (saving || !token) return;
+  const targetMonth = month;
+  const draft = salaryDrafts.get(month) || { value: $('salaryAmount').value, entry: displayedSalary, id: displayedSalary?.id || crypto.randomUUID() };
+  salaryDrafts.set(month, draft);
+  const amount = Number(draft.value);
+  if (!Number.isFinite(amount) || amount <= 0) { $('salaryError').textContent = 'Informe o valor do seu salário.'; return; }
+  saving = true;
+  ++loadSequence;
+  $('salarySave').disabled = true;
+  $('salarySave').textContent = 'Salvando…';
+  $('salaryAmount').disabled = true;
+  $('salaryError').textContent = '';
+  const input = draft.entry ? { ...draft.entry, amount } : { id: draft.id, type: 'income', title: 'Salário', category: 'Salário', amount, date: `${targetMonth}-01`, recurring: false, note: '' };
+  try {
+    const saved = await request(draft.entry ? `/api/entries/${draft.entry.id}` : '/api/entries', { method: draft.entry ? 'PUT' : 'POST', body: JSON.stringify(input) });
+    state.entries = state.entries.filter(entry => entry.id !== saved.entry.id).concat(saved.entry);
+    salaryDrafts.delete(targetMonth);
+    render();
+    toast('Salário salvo.');
+    await loadState();
+  } catch (error) {
+    $('salaryError').textContent = error.message;
+    if (error.status === 401) { focusSalaryAfterLogin = true; openLogin(); }
+  } finally { saving = false; $('salarySave').disabled = false; $('salaryAmount').disabled = !token || !ready; $('salarySave').textContent = 'Salvar salário'; }
+});
 $('entryForm').addEventListener('submit', async event => {
   event.preventDefault();
   if (saving) return;
@@ -227,8 +345,9 @@ $('entryForm').addEventListener('submit', async event => {
   button.disabled = true;
   button.textContent = 'Salvando…';
   const form = new FormData(event.currentTarget);
+  const category = form.get('category') === '__new' ? String(form.get('newCategory') || '').trim() : form.get('category');
   const input = { id: entryId, version: entryVersion, type: form.get('type'), title: form.get('title'), amount: Number(form.get('amount')),
-    date: form.get('date'), category: form.get('category'), note: form.get('note'), recurring: form.has('recurring') };
+    date: form.get('date'), category, note: form.get('note'), recurring: form.has('recurring') };
   try {
     const saved = await request(entryVersion ? `/api/entries/${entryId}` : '/api/entries', { method: entryVersion ? 'PUT' : 'POST', body: JSON.stringify(input) });
     state.entries = state.entries.filter(entry => entry.id !== saved.entry.id).concat(saved.entry);
@@ -242,7 +361,7 @@ $('entryForm').addEventListener('submit', async event => {
     if (error.status === 401) { resumeForm = true; $('entryDialog').close(); openLogin(); }
   } finally { saving = false; button.disabled = false; button.textContent = 'Salvar lançamento'; }
 });
-$('timelineList').addEventListener('click', async event => {
+async function handleRecordClick(event) {
   const edit = event.target.closest('[data-edit]');
   const remove = event.target.closest('[data-delete]');
   if (!token || (!edit && !remove)) return;
@@ -259,7 +378,8 @@ $('timelineList').addEventListener('click', async event => {
     toast('Lançamento excluído. Você pode restaurá-lo em Atividades.');
     await loadState();
   } catch (error) { status(error.message); remove.disabled = false; }
-});
+}
+for (const id of ['timelineList', 'fixedList', 'expenseList', 'otherIncomeList']) $(id).addEventListener('click', handleRecordClick);
 $('logList').addEventListener('click', async event => {
   const button = event.target.closest('[data-restore]');
   if (!button || !token) return;
@@ -278,9 +398,27 @@ document.querySelectorAll('[data-log]').forEach(button => button.addEventListene
   loadLogs();
 }));
 $('moreLogs').addEventListener('click', () => loadLogs(true));
-document.querySelectorAll('.nav-link').forEach(link => link.addEventListener('click', () => {
-  document.querySelectorAll('.nav-link').forEach(item => item.classList.toggle('active', item === link));
-}));
+function setTab(tab) {
+  for (const button of document.querySelectorAll('[data-tab]')) {
+    const active = button.dataset.tab === tab;
+    button.classList.toggle('active', active);
+    if (button.getAttribute('role') === 'tab') {
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+    } else button.setAttribute('aria-current', active ? 'page' : 'false');
+  }
+  for (const name of ['data', 'dashboard', 'logs']) $(`${name}Panel`).hidden = name !== tab;
+}
+document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => setTab(button.dataset.tab)));
+document.querySelector('.tabs').addEventListener('keydown', event => {
+  const buttons = [...document.querySelectorAll('.tabs [role=tab]')];
+  const current = buttons.indexOf(document.activeElement);
+  if (current < 0 || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const index = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (current + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+  setTab(buttons[index].dataset.tab);
+  buttons[index].focus();
+});
 let initialized = false;
 async function initialize() {
   $('adminButton').disabled = true;
