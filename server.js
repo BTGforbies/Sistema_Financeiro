@@ -8,11 +8,20 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(root, 'data');
 const dataFile = path.join(dataDir, 'finance.json');
 const port = Number(process.env.PORT || 3000);
-const secret = process.env.ADMIN_TOKEN || '';
-if (secret.length < 20) {
-  console.error('Defina ADMIN_TOKEN com pelo menos 20 caracteres antes de iniciar.');
+let localPassword = '';
+try {
+  const localEnv = await readFile(path.join(root, '.env'), 'utf8');
+  localPassword = localEnv.match(/^ADMIN_PASSWORD=(.*)$/m)?.[1]?.trim() || '';
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+const secret = process.env.ADMIN_PASSWORD || localPassword || process.env.ADMIN_TOKEN || '';
+if (secret.length < 8) {
+  console.error('Defina ADMIN_PASSWORD com pelo menos 8 caracteres antes de iniciar.');
   process.exit(1);
 }
+const publicOrigin = process.env.PUBLIC_ORIGIN || 'https://btgforbies.github.io';
+const failedAuth = new Map();
 
 let db;
 try {
@@ -45,6 +54,20 @@ function authorized(req) {
   const a = Buffer.from(candidate);
   const b = Buffer.from(secret);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+function authLimited(req) {
+  const key = req.socket.remoteAddress || 'unknown';
+  if (authorized(req)) {
+    failedAuth.delete(key);
+    return false;
+  }
+  const now = Date.now();
+  const attempts = (failedAuth.get(key) || []).filter(time => now - time < 10 * 60_000);
+  if (attempts.length >= 10) return true;
+  attempts.push(now);
+  if (failedAuth.size > 1000) failedAuth.clear();
+  failedAuth.set(key, attempts);
+  return false;
 }
 function record(action, detail) {
   db.activity.unshift({ id: randomUUID(), action, detail, at: new Date().toISOString() });
@@ -86,10 +109,21 @@ const assets = new Map([
 ]);
 const server = http.createServer(async (req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
+  if (req.headers.origin === publicOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', publicOrigin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'");
   try {
+    if (req.method === 'OPTIONS' && pathname.startsWith('/api/')) {
+      res.writeHead(req.headers.origin === publicOrigin ? 204 : 403);
+      res.end();
+      return;
+    }
     if (req.method === 'GET' && assets.has(pathname)) {
       const [filename, contentType] = assets.get(pathname);
       res.writeHead(200, { 'Content-Type': contentType });
@@ -107,11 +141,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (pathname === '/api/auth' && req.method === 'GET') {
-      json(res, authorized(req) ? 200 : 401, { ok: authorized(req) });
+      if (authLimited(req)) return json(res, 429, { error: 'Muitas tentativas. Aguarde 10 minutos.' });
+      const ok = authorized(req);
+      json(res, ok ? 200 : 401, { ok });
       return;
     }
     if (pathname.startsWith('/api/')) {
-      if (!authorized(req)) return json(res, 401, { error: 'Chave de administração inválida.' });
+      if (authLimited(req)) return json(res, 429, { error: 'Muitas tentativas. Aguarde 10 minutos.' });
+      if (!authorized(req)) return json(res, 401, { error: 'Senha incorreta.' });
       if (pathname === '/api/entries' && req.method === 'POST') {
         const entry = validateEntry(await body(req));
         db.entries.unshift(entry);
@@ -127,6 +164,16 @@ const server = http.createServer(async (req, res) => {
         record('Lançamento excluído', `${entry.type === 'income' ? 'Entrada' : 'Saída'}: ${entry.title}`);
         await persist();
         return json(res, 200, { ok: true });
+      }
+      if (pathname.startsWith('/api/entries/') && req.method === 'PUT') {
+        const id = pathname.slice('/api/entries/'.length);
+        const index = db.entries.findIndex(entry => entry.id === id);
+        if (index < 0) return json(res, 404, { error: 'Lançamento não encontrado.' });
+        const updated = validateEntry(await body(req));
+        db.entries[index] = { ...updated, id, createdAt: db.entries[index].createdAt };
+        record('Lançamento alterado', `${updated.type === 'income' ? 'Entrada' : 'Saída'}: ${updated.title}`);
+        await persist();
+        return json(res, 200, { entry: db.entries[index] });
       }
     }
     json(res, 404, { error: 'Página não encontrada.' });

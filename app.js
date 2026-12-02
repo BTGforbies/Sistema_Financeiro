@@ -5,8 +5,10 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '
 const monthKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 let selectedMonth = monthKey(new Date());
 let state = { entries: [], activity: [], visits: [], visitCount: 0 };
-const staticMode = location.hostname.endsWith('.github.io');
-let token = staticMode ? '' : sessionStorage.getItem('tigas-admin-token') || '';
+const onPages = location.hostname.endsWith('.github.io');
+let apiBase = '';
+let liveMode = !onPages;
+let token = sessionStorage.getItem('tigas-admin-token') || '';
 let selectedLog = 'activity';
 const colors = ['#5de4de', '#708fff', '#bd8cff', '#ff9bba', '#f1bb76', '#8ae29d', '#72b9ea', '#d1a3e8'];
 
@@ -27,14 +29,14 @@ function showStatus(message) {
   $('status').hidden = !message;
 }
 async function request(url, options = {}) {
-  const response = await fetch(url, { ...options, headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
+  const response = await fetch(`${apiBase}${url}`, { ...options, headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || 'Não foi possível completar a operação.');
   return result;
 }
 async function loadState(refresh = false) {
   try {
-    state = staticMode
+    state = !liveMode
       ? await fetch('./public-data.json', { cache: 'no-store' }).then(response => {
           if (!response.ok) throw new Error('Dados públicos indisponíveis.');
           return response.json();
@@ -43,7 +45,7 @@ async function loadState(refresh = false) {
     showStatus('');
     render();
   } catch (error) {
-    showStatus(staticMode ? 'Não foi possível carregar os dados públicos.' : 'Não foi possível carregar os dados. Inicie o servidor do Financeiro Tigas e tente novamente.');
+    showStatus(liveMode ? 'Não foi possível conectar ao servidor financeiro. Tente novamente mais tarde.' : 'Não foi possível carregar os dados públicos.');
   }
 }
 function render() {
@@ -57,11 +59,13 @@ function render() {
   $('balance').style.color = balance < 0 ? '#ff91aa' : '';
   $('income').textContent = currency(income);
   $('expense').textContent = currency(expense);
-  $('visitCount').textContent = staticMode ? '—' : new Intl.NumberFormat('pt-BR').format(state.visitCount);
+  $('visitCount').textContent = liveMode ? new Intl.NumberFormat('pt-BR').format(state.visitCount) : '—';
   $('addButton').hidden = !token;
-  $('adminButton').hidden = staticMode;
-  $('adminButton').textContent = token ? 'Sair da edição' : 'Acesso administrador';
-  if (staticMode) $('privacyNote').textContent = 'O GitHub Pages não registra acessos nesta página. O histórico financeiro publicado continua aberto para todos.';
+  $('adminButton').hidden = !liveMode;
+  $('adminButton').textContent = token ? 'Sair da edição' : 'Entrar com senha';
+  $('privacyNote').textContent = liveMode
+    ? 'Os acessos são anônimos. Nenhum IP é exibido ou armazenado no histórico.'
+    : 'O GitHub Pages não registra acessos nesta página. O histórico financeiro publicado continua aberto para todos.';
   renderTimeline(entries);
   renderChart(entries, expense);
   renderLogs();
@@ -82,8 +86,8 @@ function renderTimeline(entries) {
     const income = entry.type === 'income';
     const recurring = entry.recurring ? ' · Recorrente' : '';
     const note = entry.note ? ` · ${escapeHtml(entry.note)}` : '';
-    const deleteButton = token ? `<button class="delete-button" data-delete="${escapeHtml(entry.id)}" aria-label="Excluir ${escapeHtml(entry.title)}" title="Excluir lançamento">×</button>` : '';
-    return `${heading}<div class="event ${income ? 'income' : 'expense'}"><div class="event-icon" aria-hidden="true">${income ? '↗' : '↘'}</div><div class="event-main"><div class="event-title">${escapeHtml(entry.title)}</div><div class="event-detail">${escapeHtml(entry.category)}${recurring}${note}</div></div><div class="event-value">${income ? '+' : '−'} ${currency(entry.amount)}</div>${deleteButton}</div>`;
+    const editButtons = token ? `<button class="edit-button" data-edit="${escapeHtml(entry.id)}" aria-label="Editar ${escapeHtml(entry.title)}" title="Editar lançamento">✎</button><button class="delete-button" data-delete="${escapeHtml(entry.id)}" aria-label="Excluir ${escapeHtml(entry.title)}" title="Excluir lançamento">×</button>` : '';
+    return `${heading}<div class="event ${income ? 'income' : 'expense'}"><div class="event-icon" aria-hidden="true">${income ? '↗' : '↘'}</div><div class="event-main"><div class="event-title">${escapeHtml(entry.title)}</div><div class="event-detail">${escapeHtml(entry.category)}${recurring}${note}</div></div><div class="event-value">${income ? '+' : '−'} ${currency(entry.amount)}</div>${editButtons}</div>`;
   }).join('');
 }
 function renderChart(entries, total) {
@@ -107,7 +111,7 @@ function renderChart(entries, total) {
 }
 function renderLogs() {
   const rows = selectedLog === 'activity' ? state.activity : state.visits;
-  $('logList').innerHTML = staticMode && selectedLog === 'visits'
+  $('logList').innerHTML = !liveMode && selectedLog === 'visits'
     ? '<div class="empty">O GitHub Pages não fornece registros de acesso por visitante.</div>'
     : rows.length ? rows.slice(0, 30).map(row => {
     const title = selectedLog === 'activity' ? row.action : 'Acesso anônimo';
@@ -149,6 +153,8 @@ $('adminForm').addEventListener('submit', async event => {
 });
 $('addButton').addEventListener('click', () => {
   $('entryForm').reset();
+  delete $('entryForm').dataset.entryId;
+  $('entryDialogTitle').textContent = 'Adicionar lançamento';
   $('entryDate').value = selectedMonth === monthKey(new Date()) ? new Date().toLocaleDateString('sv-SE') : `${selectedMonth}-01`;
   $('entryError').textContent = '';
   $('entryDialog').showModal();
@@ -159,13 +165,32 @@ $('entryForm').addEventListener('submit', async event => {
   const form = new FormData(event.currentTarget);
   const entry = { type: form.get('type'), title: form.get('title'), amount: Number(form.get('amount')), date: form.get('date'), category: form.get('category'), note: form.get('note'), recurring: form.has('recurring') };
   try {
-    await request('/api/entries', { method: 'POST', body: JSON.stringify(entry) });
+    const entryId = event.currentTarget.dataset.entryId;
+    await request(entryId ? `/api/entries/${encodeURIComponent(entryId)}` : '/api/entries', { method: entryId ? 'PUT' : 'POST', body: JSON.stringify(entry) });
     selectedMonth = entry.date.slice(0, 7);
     $('entryDialog').close();
     await loadState(true);
   } catch (error) { $('entryError').textContent = error.message; }
 });
 $('timelineList').addEventListener('click', async event => {
+  const edit = event.target.closest('[data-edit]');
+  if (edit) {
+    const entry = state.entries.find(row => row.id === edit.dataset.edit);
+    if (!entry) return;
+    $('entryForm').reset();
+    $('entryForm').dataset.entryId = entry.id;
+    $('entryDialogTitle').textContent = 'Editar lançamento';
+    $('entryForm').querySelector(`[name="type"][value="${entry.type}"]`).checked = true;
+    $('entryTitle').value = entry.title;
+    $('entryAmount').value = entry.amount;
+    $('entryDate').value = entry.date;
+    $('entryCategory').value = entry.category;
+    $('entryNote').value = entry.note;
+    $('entryRecurring').checked = entry.recurring;
+    $('entryError').textContent = '';
+    $('entryDialog').showModal();
+    return;
+  }
   const button = event.target.closest('[data-delete]');
   if (!button) return;
   const entry = state.entries.find(row => row.id === button.dataset.delete);
@@ -180,6 +205,23 @@ document.querySelectorAll('[data-log]').forEach(button => button.addEventListene
   document.querySelectorAll('[data-log]').forEach(item => item.classList.toggle('active', item === button));
   renderLogs();
 }));
-render();
-loadState();
-if (!staticMode) setInterval(() => loadState(true), 30000);
+async function initialize() {
+  if (onPages) {
+    try {
+      const config = await fetch('./config.json', { cache: 'no-store' }).then(response => response.json());
+      const url = new URL(config.apiBase);
+      if (url.protocol === 'https:') {
+        apiBase = url.origin;
+        liveMode = true;
+      }
+    } catch { /* Mantém a leitura do arquivo público enquanto a API não foi configurada. */ }
+  }
+  if (!liveMode) {
+    token = '';
+    sessionStorage.removeItem('tigas-admin-token');
+  }
+  render();
+  await loadState();
+  if (liveMode) setInterval(() => loadState(true), 30000);
+}
+initialize();
