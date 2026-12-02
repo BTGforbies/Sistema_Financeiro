@@ -15,12 +15,14 @@ Abra `http://localhost:3000`. Use **Acesso administrador** para informar a chave
 
 Os dados ficam em `data/finance.json`, criado automaticamente. Essa pasta e o arquivo `.env` estão fora do Git. Faça backup da pasta `data` antes de mover o serviço. Em produção, use HTTPS, configure `ADMIN_TOKEN` como variável secreta no provedor e use armazenamento persistente para a pasta `data`.
 
-## Publicação
+## GitHub Pages
 
-Este projeto precisa de um servidor Node ativo para compartilhar dados entre visitantes. Publicar somente os arquivos no GitHub Pages não executa a API nem guarda lançamentos. Hospede a aplicação em um serviço compatível com Node e disco persistente; o comando de inicialização é `npm start`.
+A página pública pode ser publicada a partir da raiz da branch `main`. No Pages, o painel lê `public-data.json`, que começa vazio. Para divulgar lançamentos, atualize esse arquivo no repositório e faça um commit. O Pages não executa a API Node, não permite adicionar lançamentos pelo painel e não registra os acessos de visitantes; essas limitações aparecem na interface.
+
+Para usar edição pelo painel e registros anônimos de acesso, hospede a aplicação em um serviço compatível com Node e disco persistente. O comando de inicialização é `npm start`.
 
 ## Privacidade e acesso
 
-Entradas, saídas, valores, títulos, categorias, observações, histórico de criação e exclusão, horários de acesso e contagem de visitas são públicos pela API `/api/state`. Não cadastre dados que não queira divulgar. O sistema não armazena IP ou identificador do visitante. A chave de edição fica apenas na variável de ambiente do servidor e na sessão do navegador do administrador.
+No servidor Node, entradas, saídas, valores, títulos, categorias, observações, histórico de criação e exclusão, horários de acesso e contagem de visitas são públicos pela API `/api/state`. No GitHub Pages, os dados presentes em `public-data.json` são públicos. Não cadastre dados que não queira divulgar. A aplicação Node não armazena IP ou identificador do visitante. A chave de edição fica apenas na variável de ambiente do servidor e na sessão do navegador do administrador.
 
 O arquivo antigo `meu-mes.html` permanece apenas na cópia local e não entra no repositório. Seus dados anteriores estavam no `localStorage` daquele navegador e não são enviados automaticamente para a nova API; recadastre o que desejar tornar público.

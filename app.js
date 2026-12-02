@@ -5,7 +5,8 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '
 const monthKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 let selectedMonth = monthKey(new Date());
 let state = { entries: [], activity: [], visits: [], visitCount: 0 };
-let token = sessionStorage.getItem('tigas-admin-token') || '';
+const staticMode = location.hostname.endsWith('.github.io');
+let token = staticMode ? '' : sessionStorage.getItem('tigas-admin-token') || '';
 let selectedLog = 'activity';
 const colors = ['#5de4de', '#708fff', '#bd8cff', '#ff9bba', '#f1bb76', '#8ae29d', '#72b9ea', '#d1a3e8'];
 
@@ -33,11 +34,16 @@ async function request(url, options = {}) {
 }
 async function loadState(refresh = false) {
   try {
-    state = await request(refresh ? '/api/state?refresh=1' : '/api/state');
+    state = staticMode
+      ? await fetch('./public-data.json', { cache: 'no-store' }).then(response => {
+          if (!response.ok) throw new Error('Dados públicos indisponíveis.');
+          return response.json();
+        })
+      : await request(refresh ? '/api/state?refresh=1' : '/api/state');
     showStatus('');
     render();
   } catch (error) {
-    showStatus('Não foi possível carregar os dados. Inicie o servidor do Financeiro Tigas e tente novamente.');
+    showStatus(staticMode ? 'Não foi possível carregar os dados públicos.' : 'Não foi possível carregar os dados. Inicie o servidor do Financeiro Tigas e tente novamente.');
   }
 }
 function render() {
@@ -51,9 +57,11 @@ function render() {
   $('balance').style.color = balance < 0 ? '#ff91aa' : '';
   $('income').textContent = currency(income);
   $('expense').textContent = currency(expense);
-  $('visitCount').textContent = new Intl.NumberFormat('pt-BR').format(state.visitCount);
+  $('visitCount').textContent = staticMode ? '—' : new Intl.NumberFormat('pt-BR').format(state.visitCount);
   $('addButton').hidden = !token;
+  $('adminButton').hidden = staticMode;
   $('adminButton').textContent = token ? 'Sair da edição' : 'Acesso administrador';
+  if (staticMode) $('privacyNote').textContent = 'O GitHub Pages não registra acessos nesta página. O histórico financeiro publicado continua aberto para todos.';
   renderTimeline(entries);
   renderChart(entries, expense);
   renderLogs();
@@ -99,7 +107,9 @@ function renderChart(entries, total) {
 }
 function renderLogs() {
   const rows = selectedLog === 'activity' ? state.activity : state.visits;
-  $('logList').innerHTML = rows.length ? rows.slice(0, 30).map(row => {
+  $('logList').innerHTML = staticMode && selectedLog === 'visits'
+    ? '<div class="empty">O GitHub Pages não fornece registros de acesso por visitante.</div>'
+    : rows.length ? rows.slice(0, 30).map(row => {
     const title = selectedLog === 'activity' ? row.action : 'Acesso anônimo';
     const detail = selectedLog === 'activity' ? `${row.detail} · ${formatTime(row.at)}` : formatTime(row.at);
     return `<div class="log-item"><span class="log-dot"></span><div><strong>${escapeHtml(title)}</strong><small>${escapeHtml(detail)}</small></div></div>`;
@@ -172,4 +182,4 @@ document.querySelectorAll('[data-log]').forEach(button => button.addEventListene
 }));
 render();
 loadState();
-setInterval(() => loadState(true), 30000);
+if (!staticMode) setInterval(() => loadState(true), 30000);

@@ -6,14 +6,14 @@
   <meta name="theme-color" content="#070b19">
   <meta name="description" content="Financeiro Tigas: uma visão pública e transparente de entradas, gastos e acessos.">
   <title>Financeiro Tigas — Visão pública</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
 </head>
 <body>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
   <div class="shell">
     <aside class="sidebar">
-      <a class="brand" href="/" aria-label="Financeiro Tigas, início"><span class="brand-mark">T<span>.</span></span><span>FINANCEIRO<br><strong>TIGAS</strong></span></a>
+      <a class="brand" href="./" aria-label="Financeiro Tigas, início"><span class="brand-mark">T<span>.</span></span><span>FINANCEIRO<br><strong>TIGAS</strong></span></a>
       <div class="side-label">PAINEL PÚBLICO</div>
       <nav class="side-nav" aria-label="Navegação">
         <a href="#visao" class="nav-link active"><span>◈</span> Visão geral</a>
@@ -24,7 +24,7 @@
     </aside>
     <main class="main">
       <header class="topbar"><div class="crumb">PAINEL <span>/</span> VISÃO GERAL</div><div class="top-actions"><span class="live"><i></i> VISÃO PÚBLICA</span><button id="adminButton" class="ghost-button">Acesso administrador</button></div></header>
-      <section id="visao" class="intro"><div><p class="overline">CONTROLE FINANCEIRO // EM TEMPO REAL</p><h1>O futuro das suas<br><em>finanças é transparente.</em></h1><p class="lead">Acompanhe cada entrada e saída do Financeiro Tigas em uma única linha do tempo pública.</p></div><div class="month-control"><button id="prevMonth" aria-label="Mês anterior">‹</button><span id="monthLabel">—</span><button id="nextMonth" aria-label="Próximo mês">›</button></div></section>
+      <section id="visao" class="intro"><div><p class="overline">CONTROLE FINANCEIRO // VISÃO PÚBLICA</p><h1>O futuro das suas<br><em>finanças é transparente.</em></h1><p class="lead">Acompanhe cada entrada e saída do Financeiro Tigas em uma única linha do tempo pública.</p></div><div class="month-control"><button id="prevMonth" aria-label="Mês anterior">‹</button><span id="monthLabel">—</span><button id="nextMonth" aria-label="Próximo mês">›</button></div></section>
       <div id="status" class="status" role="status" aria-live="polite" hidden></div>
       <section class="metrics" aria-label="Resumo do mês">
         <article class="metric metric-main"><div class="metric-head"><span>SALDO DO MÊS</span><span class="metric-icon">◇</span></div><strong id="balance">R$ 0,00</strong><div class="metric-foot"><span class="spark">↗</span> Entradas menos saídas</div></article>
@@ -37,7 +37,7 @@
         </div>
         <div class="right-column">
           <section class="panel chart-panel"><div class="section-head"><div><p class="overline">ANÁLISE DE DADOS</p><h2>Distribuição</h2></div><span class="tiny-tag">SAÍDAS</span></div><div class="donut-row"><div id="donut" class="donut"><div class="donut-core"><small>TOTAL</small><strong id="donutTotal">R$ 0</strong></div></div></div><div id="legend" class="legend"></div></section>
-          <section id="transparencia" class="panel transparency-panel"><div class="section-head"><div><p class="overline">REGISTRO ABERTO</p><h2>Transparência</h2></div><span class="tiny-tag">PÚBLICO</span></div><div class="access-total"><span>ACESSOS REGISTRADOS</span><strong id="visitCount">0</strong></div><div class="log-tabs"><button class="log-tab active" data-log="activity">Atividades</button><button class="log-tab" data-log="visits">Acessos</button></div><div id="logList" class="log-list"></div><p class="privacy-note">Os acessos são anônimos. Nenhum IP é exibido ou armazenado.</p></section>
+          <section id="transparencia" class="panel transparency-panel"><div class="section-head"><div><p class="overline">REGISTRO ABERTO</p><h2>Transparência</h2></div><span class="tiny-tag">PÚBLICO</span></div><div class="access-total"><span>ACESSOS REGISTRADOS</span><strong id="visitCount">0</strong></div><div class="log-tabs"><button class="log-tab active" data-log="activity">Atividades</button><button class="log-tab" data-log="visits">Acessos</button></div><div id="logList" class="log-list"></div><p class="privacy-note" id="privacyNote">Os acessos são anônimos. Nenhum IP é exibido ou armazenado.</p></section>
         </div>
       </section>
       <footer>FINANCEIRO TIGAS <span>◇</span> VISIBILIDADE TOTAL DOS DADOS FINANCEIROS</footer>
