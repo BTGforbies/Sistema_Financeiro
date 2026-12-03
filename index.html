@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#080e20">
   <meta name="description" content="Financeiro Tigas: salário, contas fixas e gastos do mês em um só lugar.">
   <title>Financeiro Tigas</title>
-  <link rel="stylesheet" href="./styles.css?v=gasto-rapido-1">
-  <script src="./app.js?v=gasto-rapido-1" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=investimentos-1">
+  <script src="./app.js?v=investimentos-1" type="module"></script>
 </head>
 <body>
   <main class="app">
@@ -67,6 +67,18 @@
           <p class="footnote">O saldo considera todas as entradas, contas fixas e gastos do mês.</p>
         </section>
       </div>
+      <section class="card investment-card" aria-labelledby="investmentHeading">
+        <div class="card-title"><div><h2 id="investmentHeading">Investimentos guardados</h2><p>Quanto você já tem reservado</p></div><button id="editInvestments" class="text-button" disabled>Editar</button></div>
+        <form id="investmentForm">
+          <div class="investment-grid">
+            <div><label class="salary-label" for="investmentAmount">Valor guardado</label><div class="investment-money-field"><span aria-hidden="true">R$</span><input id="investmentAmount" name="amount" type="text" inputmode="decimal" maxlength="24" placeholder="0,00" required disabled></div><p class="investment-caption">O guardado fica separado dos gastos do mês.</p></div>
+            <div class="investment-results"><div><span>Guardado + saldo do mês</span><strong id="investmentCombined">—</strong></div><div><span id="investmentProjectionLabel">Estimativa em 12 meses</span><output id="investmentProjection" aria-live="polite">—</output></div></div>
+          </div>
+          <details id="investmentSimulation" class="investment-simulation"><summary>Simular valor futuro <span aria-hidden="true">⌄</span></summary><div class="investment-simulation-fields"><div class="field"><label for="investmentContribution">Aporte mensal (R$)</label><input id="investmentContribution" name="monthlyContribution" type="text" inputmode="decimal" maxlength="24" value="0,00" disabled></div><div class="field"><label for="investmentRate">Rendimento mensal estimado (%)</label><input id="investmentRate" name="monthlyRate" type="number" min="-100" max="100" step="0.01" inputmode="decimal" value="0" required disabled></div><div class="field"><label for="investmentMonths">Prazo</label><select id="investmentMonths" name="months" disabled><option value="3">3 meses</option><option value="6">6 meses</option><option value="12" selected>12 meses</option><option value="24">2 anos</option><option value="36">3 anos</option><option value="60">5 anos</option><option value="120">10 anos</option></select></div></div><p class="investment-caption">Aportes no fim de cada mês. Estimativa com a taxa informada, sem descontar impostos e taxas.</p></details>
+          <div id="investmentActions" class="investment-actions" hidden><button id="investmentSave" class="primary-button" type="submit">Salvar investimentos</button><button id="investmentReload" class="text-button" type="button" hidden>Carregar valores atuais</button></div>
+          <p id="investmentError" class="field-error" role="alert"></p>
+        </form>
+      </section>
       <div class="section-heading"><div><h2>Gastos do mês</h2><p id="expenseCount">—</p></div><button id="addExpense" class="primary-button" disabled>+ Novo gasto</button></div>
       <div id="expenseList" class="spent-list"><div class="empty">Carregando gastos…</div></div>
     </section>

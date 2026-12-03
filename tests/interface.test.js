@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { readFile } from 'node:fs/promises';
 import worker from '../api/worker.js';
-import { LocalD1 } from '../api/sqlite-adapter.mjs';
+import { LocalD1, applyLocalMigrations } from '../api/sqlite-adapter.mjs';
 import * as financeModel from '../finance-model.js';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -33,7 +33,7 @@ function openBrowser(env) {
 }
 test('login, formulário, edição, exclusão e leitura em outro navegador usam o mesmo banco', async () => {
   const db = new LocalD1(':memory:');
-  db.sqlite.exec(await readFile(new URL('../api/drizzle/0000_finance.sql', import.meta.url), 'utf8'));
+  await applyLocalMigrations(db);
   const env = { DB: db, ADMIN_PASSWORD: 'password-for-tests' };
   const a = openBrowser(env), b = openBrowser(env);
   try {
@@ -84,7 +84,7 @@ test('login, formulário, edição, exclusão e leitura em outro navegador usam 
 
 test('salário em destaque, contas fixas e categorias salvam os valores no mês correto', async () => {
   const db = new LocalD1(':memory:');
-  db.sqlite.exec(await readFile(new URL('../api/drizzle/0000_finance.sql', import.meta.url), 'utf8'));
+  await applyLocalMigrations(db);
   const a = openBrowser({ DB: db, ADMIN_PASSWORD: 'password-for-tests' });
   const changeSalary = value => {
     a.element('salaryAmount').value = value;
@@ -161,7 +161,7 @@ test('salário em destaque, contas fixas e categorias salvam os valores no mês 
 
 test('gasto rápido exige apenas o valor, pede senha e evita duplicação ao repetir uma tentativa', async () => {
   const db = new LocalD1(':memory:');
-  db.sqlite.exec(await readFile(new URL('../api/drizzle/0000_finance.sql', import.meta.url), 'utf8'));
+  await applyLocalMigrations(db);
   const a = openBrowser({ DB: db, ADMIN_PASSWORD: 'password-for-tests' });
   try {
     await until(() => !a.element('quickAmount').disabled);
@@ -217,4 +217,74 @@ test('gasto rápido exige apenas o valor, pede senha e evita duplicação ao rep
     assert.equal(a.element('quickAmount').value, '');
     assert.equal(db.sqlite.prepare("SELECT note FROM entries WHERE title = 'Com observação'").get().note, 'Pago');
   } finally { a.close(); db.close(); }
+});
+
+test('investimentos mostram a projeção, sincronizam entre navegadores e preservam edições concorrentes', async () => {
+  const db = new LocalD1(':memory:');
+  await applyLocalMigrations(db);
+  const env = { DB: db, ADMIN_PASSWORD: 'password-for-tests' };
+  const a = openBrowser(env), b = openBrowser(env);
+  try {
+    await until(() => !a.element('editInvestments').disabled && !b.element('editInvestments').disabled);
+    assert.equal(a.element('investmentAmount').disabled, true);
+    a.element('editInvestments').click();
+    a.element('adminToken').value = env.ADMIN_PASSWORD;
+    a.submit('adminForm');
+    await until(() => !a.element('investmentAmount').disabled);
+    a.element('salaryAmount').value = '2500';
+    a.submit('salaryForm');
+    await until(() => /2\.500,00/.test(a.element('balance').textContent) && !a.element('salarySave').disabled);
+    a.element('investmentAmount').value = '1.000,00';
+    a.element('investmentContribution').value = '100,00';
+    a.element('investmentRate').value = '1';
+    a.element('investmentMonths').value = '3';
+    a.element('investmentMonths').dispatchEvent(new a.window.Event('change', { bubbles: true }));
+    assert.match(a.element('investmentProjection').textContent, /1\.333,31/);
+    assert.match(a.element('investmentCombined').textContent, /3\.500,00/);
+    a.submit('investmentForm');
+    a.submit('investmentForm');
+    await until(() => db.sqlite.prepare('SELECT version FROM investment_reserve').get()?.version === 1 && !a.element('investmentSave').disabled);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM entries').get().total, 1);
+    assert.match(a.element('balance').textContent, /2\.500,00/);
+    b.refresh();
+    await until(() => /1\.333,31/.test(b.element('investmentProjection').textContent));
+    assert.equal(b.element('investmentAmount').value, '1.000,00');
+    assert.equal(b.element('investmentAmount').disabled, true);
+    a.element('investmentAmount').value = '1500';
+    a.element('investmentAmount').dispatchEvent(new a.window.Event('input', { bubbles: true }));
+    b.element('editInvestments').click();
+    b.element('adminToken').value = env.ADMIN_PASSWORD;
+    b.submit('adminForm');
+    await until(() => !b.element('investmentAmount').disabled);
+    b.element('investmentAmount').value = '2000';
+    b.submit('investmentForm');
+    await until(() => db.sqlite.prepare('SELECT version FROM investment_reserve').get().version === 2 && !b.element('investmentSave').disabled);
+    a.submit('investmentForm');
+    await until(() => !a.element('investmentReload').hidden && !a.element('investmentSave').disabled);
+    assert.equal(a.element('investmentAmount').value, '1500');
+    a.element('investmentReload').click();
+    await until(() => a.element('investmentAmount').value === '2.000,00');
+    const originalFetch = a.window.fetch;
+    let loseResponse = true;
+    a.window.fetch = async (url, options = {}) => {
+      const response = await originalFetch(url, options);
+      if (url.endsWith('/api/investments') && options.method === 'PUT' && loseResponse) {
+        loseResponse = false;
+        throw new TypeError('Resposta perdida após salvar.');
+      }
+      return response;
+    };
+    a.element('investmentAmount').value = '2100';
+    a.submit('investmentForm');
+    await until(() => a.element('investmentError').textContent && !a.element('investmentSave').disabled);
+    assert.equal(a.element('investmentAmount').value, '2100');
+    a.submit('investmentForm');
+    await until(() => !a.element('investmentError').textContent && !a.element('investmentSave').disabled);
+    assert.equal(db.sqlite.prepare('SELECT version FROM investment_reserve').get().version, 3);
+    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS total FROM activity WHERE action = 'Investimentos atualizados'").get().total, 3);
+    a.element('nextMonth').click();
+    assert.equal(a.element('investmentAmount').value, '2.100,00');
+    assert.match(a.element('balance').textContent, /2\.500,00/);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM investment_reserve').get().total, 1);
+  } finally { a.close(); b.close(); db.close(); }
 });

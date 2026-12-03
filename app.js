@@ -1,4 +1,4 @@
-import { monthKey, entriesForMonth, calculateTotals, isSalary, parseMoney } from './finance-model.js?v=gasto-rapido-1';
+import { monthKey, entriesForMonth, calculateTotals, isSalary, parseMoney, projectInvestments } from './finance-model.js?v=investimentos-1';
 
 const $ = id => document.getElementById(id);
 const money = value => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
@@ -32,6 +32,9 @@ let quickSaving = false;
 let resumeQuickExpense = false;
 let resumeQuickDetails = false;
 let entryQuickMonth = null;
+let investmentDraft = null;
+let investmentSaving = false;
+let focusInvestmentsAfterLogin = false;
 
 function status(message = '') {
   $('statusText').textContent = message;
@@ -91,6 +94,7 @@ function render() {
   $('salaryAmount').disabled = !token || !ready;
   $('salaryActions').hidden = !token || !ready;
   renderQuickExpense();
+  renderInvestments();
   if (!state) return;
   const entries = entriesForMonth(state.entries, month);
   const totals = calculateTotals(entries);
@@ -160,6 +164,48 @@ function quickDraft(targetMonth = month) {
   if (!quickDrafts.has(targetMonth)) quickDrafts.set(targetMonth, { id: crypto.randomUUID(), amount: '', title: '',
     category: storage.get('tigas-quick-category') || 'Outros', date: null });
   return quickDrafts.get(targetMonth);
+}
+function investmentSettings() {
+  const saved = state?.investments;
+  if (!saved) return null;
+  const draft = token && investmentDraft;
+  return draft ? {
+    amount: parseMoney(draft.amount || '0', { allowZero: true }),
+    monthlyContribution: parseMoney(draft.contribution || '0', { allowZero: true }),
+    monthlyRate: draft.rate.trim() === '' ? NaN : Math.round(Number(draft.rate) * 100) / 100,
+    months: Number(draft.months)
+  } : saved;
+}
+function renderInvestmentProjection() {
+  const settings = investmentSettings();
+  if (!settings) { $('investmentCombined').textContent = '—'; $('investmentProjection').textContent = '—'; return; }
+  const totals = calculateTotals(entriesForMonth(state.entries, month));
+  $('investmentCombined').textContent = settings.amount === null ? '—' : money(settings.amount + totals.balance);
+  $('investmentProjectionLabel').textContent = `Estimativa em ${settings.months || '—'} meses`;
+  try { $('investmentProjection').textContent = money(projectInvestments(settings).total); }
+  catch { $('investmentProjection').textContent = '—'; }
+}
+function renderInvestments() {
+  const saved = state?.investments;
+  const draft = token && investmentDraft;
+  const decimal = value => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  $('editInvestments').disabled = !ready || !saved || investmentSaving;
+  for (const id of ['investmentAmount', 'investmentContribution', 'investmentRate', 'investmentMonths', 'investmentSave']) $(id).disabled = !token || !saved || investmentSaving;
+  $('investmentActions').hidden = !token || !saved;
+  $('investmentAmount').value = draft ? draft.amount : saved?.version ? decimal(saved.amount) : '';
+  $('investmentContribution').value = draft ? draft.contribution : decimal(saved?.monthlyContribution || 0);
+  $('investmentRate').value = draft ? draft.rate : saved?.monthlyRate ?? 0;
+  $('investmentMonths').value = draft ? draft.months : String(saved?.months || 12);
+  $('investmentSave').textContent = investmentSaving ? 'Salvando…' : 'Salvar investimentos';
+  renderInvestmentProjection();
+}
+function rememberInvestmentDraft() {
+  if (!state?.investments || !token) return;
+  investmentDraft = { amount: $('investmentAmount').value, contribution: $('investmentContribution').value,
+    rate: $('investmentRate').value, months: $('investmentMonths').value,
+    version: investmentDraft?.version ?? state.investments.version, operationId: investmentDraft?.operationId || crypto.randomUUID() };
+  $('investmentError').textContent = '';
+  renderInvestmentProjection();
 }
 function renderQuickExpense() {
   const draft = quickDraft();
@@ -345,6 +391,7 @@ function cancelLoginIntent() {
   resumeNewEntry = null;
   focusSalaryAfterLogin = false;
   resumeForm = false;
+  focusInvestmentsAfterLogin = false;
 }
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => {
   if (!saving) {
@@ -379,6 +426,7 @@ $('adminForm').addEventListener('submit', async event => {
     else if (resumeForm) { resumeForm = false; $('entryDialog').showModal(); }
     else if (resumeNewEntry) { const kind = resumeNewEntry; resumeNewEntry = null; openEntry(null, kind); }
     else if (focusSalaryAfterLogin) { focusSalaryAfterLogin = false; $('salaryAmount').focus(); }
+    else if (focusInvestmentsAfterLogin) { focusInvestmentsAfterLogin = false; $('investmentAmount').focus(); }
   } catch (error) { $('adminError').textContent = error.message; }
   finally { button.disabled = false; }
 });
@@ -393,6 +441,52 @@ $('addIncome').addEventListener('click', () => addEntry('income'));
 $('editSalary').addEventListener('click', () => {
   if (!token) { focusSalaryAfterLogin = true; openLogin(); }
   else $('salaryAmount').focus();
+});
+$('editInvestments').addEventListener('click', () => {
+  if (!token) { focusInvestmentsAfterLogin = true; openLogin(); }
+  else $('investmentAmount').focus();
+});
+for (const id of ['investmentAmount', 'investmentContribution', 'investmentRate', 'investmentMonths']) {
+  $(id).addEventListener('input', rememberInvestmentDraft);
+  $(id).addEventListener('change', rememberInvestmentDraft);
+}
+$('investmentForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (investmentSaving || !token || !state?.investments) return;
+  rememberInvestmentDraft();
+  const settings = investmentSettings();
+  try { projectInvestments(settings); }
+  catch { $('investmentError').textContent = 'Confira o valor guardado, o aporte, a taxa e o prazo.'; return; }
+  const input = { ...settings, version: investmentDraft.version, operationId: investmentDraft.operationId };
+  investmentSaving = true;
+  ++loadSequence;
+  renderInvestments();
+  try {
+    const saved = await request('/api/investments', { method: 'PUT', body: JSON.stringify(input) });
+    state.investments = saved.investments;
+    investmentDraft = null;
+    $('investmentReload').hidden = true;
+    $('investmentError').textContent = '';
+    render();
+    toast('Investimentos salvos.');
+    loadState();
+  } catch (error) {
+    $('investmentError').textContent = error.message;
+    $('investmentReload').hidden = error.status !== 409;
+    if (error.status === 401) { focusInvestmentsAfterLogin = true; openLogin(); }
+  } finally { investmentSaving = false; renderInvestments(); }
+});
+$('investmentReload').addEventListener('click', async () => {
+  $('investmentReload').disabled = true;
+  try {
+    const latest = await request('/api/investments');
+    state.investments = latest.investments;
+    investmentDraft = null;
+    $('investmentError').textContent = '';
+    $('investmentReload').hidden = true;
+    renderInvestments();
+  } catch (error) { $('investmentError').textContent = error.message; }
+  finally { $('investmentReload').disabled = false; }
 });
 for (const id of ['quickAmount', 'quickTitle', 'quickCategory']) {
   $(id).addEventListener('input', rememberQuickDraft);

@@ -3,7 +3,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from './api/worker.js';
-import { LocalD1 } from './api/sqlite-adapter.mjs';
+import { LocalD1, applyLocalMigrations } from './api/sqlite-adapter.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(root, 'data');
@@ -15,8 +15,9 @@ if (!password) {
 if (!password) throw new Error('Defina ADMIN_PASSWORD no ambiente ou no arquivo .env.');
 await mkdir(dataDir, { recursive: true });
 const db = new LocalD1(path.join(dataDir, 'finance.sqlite'));
-if (!db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'entries'").get()) {
-  db.sqlite.exec(await readFile(path.join(root, 'api/drizzle/0000_finance.sql'), 'utf8'));
+const newDatabase = !db.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'entries'").get();
+await applyLocalMigrations(db);
+if (newDatabase) {
   // Preserva os lançamentos da versão anterior e mantém o JSON original como cópia.
   let previous;
   try { previous = JSON.parse(await readFile(path.join(dataDir, 'finance.json'), 'utf8')); }

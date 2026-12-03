@@ -21,6 +21,26 @@ function entryValue(row) {
     amount: row.amount_cents / 100, date: row.date, recurring: Boolean(row.recurring), version: row.version,
     createdAt: row.created_at, updatedAt: row.updated_at, deletedAt: row.deleted_at };
 }
+function investmentValue(row) {
+  return row ? { amount: row.amount_cents / 100, monthlyContribution: row.contribution_cents / 100,
+    monthlyRate: row.monthly_rate_bps / 100, months: row.months, version: row.version, updatedAt: row.updated_at }
+    : { amount: 0, monthlyContribution: 0, monthlyRate: 0, months: 12, version: 0, updatedAt: null };
+}
+function validateInvestment(value) {
+  if (!value || typeof value !== 'object') throw new HttpError(400, 'Confira os valores dos investimentos.');
+  const amount = Number(value.amount);
+  const contribution = Number(value.monthlyContribution ?? 0);
+  const rate = Number(value.monthlyRate ?? 0);
+  const months = Number(value.months ?? 12);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 1e12 || !Number.isFinite(contribution) || contribution < 0 || contribution > 1e12
+    || !Number.isFinite(rate) || rate < -100 || rate > 100 || !Number.isInteger(months) || months < 1 || months > 120
+    || !Number.isInteger(value.version) || value.version < 0) throw new HttpError(400, 'Confira o valor guardado, o aporte, a taxa e o prazo.');
+  return { amount: Math.round(amount * 100) / 100, monthlyContribution: Math.round(contribution * 100) / 100,
+    monthlyRate: Math.round(rate * 100) / 100, months };
+}
+function sameInvestment(a, b) {
+  return a.amount === b.amount && a.monthlyContribution === b.monthlyContribution && a.monthlyRate === b.monthlyRate && a.months === b.months;
+}
 function logValue(row) {
   return { id: row.id, action: row.action, detail: row.detail, entryId: row.entry_id, at: row.at,
     before: row.before_json ? JSON.parse(row.before_json) : null, after: row.after_json ? JSON.parse(row.after_json) : null };
@@ -100,10 +120,49 @@ async function handle(request, env) {
       db.prepare('SELECT * FROM entries WHERE deleted_at IS NULL ORDER BY date DESC, created_at DESC'),
       db.prepare('SELECT * FROM activity ORDER BY at DESC, id DESC LIMIT 30'),
       db.prepare('SELECT id, at FROM visits ORDER BY at DESC, id DESC LIMIT 30'),
-      db.prepare('SELECT COUNT(*) AS total FROM visits')
+      db.prepare('SELECT COUNT(*) AS total FROM visits'),
+      db.prepare("SELECT * FROM investment_reserve WHERE id = 'main'")
     ]);
     return { entries: results[0].results.map(entryValue), activity: results[1].results.map(logValue), visits: results[2].results,
-      visitCount: results[3].results[0].total, syncedAt: new Date().toISOString() };
+      visitCount: results[3].results[0].total, investments: investmentValue(results[4].results[0]), syncedAt: new Date().toISOString() };
+  }
+  if (pathname === '/api/investments' && request.method === 'GET') {
+    return { investments: investmentValue(await db.prepare("SELECT * FROM investment_reserve WHERE id = 'main'").first()) };
+  }
+  if (pathname === '/api/investments' && request.method === 'PUT') {
+    await requireSession(request, db);
+    const input = await readBody(request);
+    const value = validateInvestment(input);
+    const operation = String(input.operationId || crypto.randomUUID());
+    if (!validId(operation)) throw new HttpError(400, 'Tentativa de salvamento inválida.');
+    const replay = await db.prepare("SELECT after_json FROM activity WHERE id = ? AND action = 'Investimentos atualizados'").bind(operation).first();
+    if (replay) {
+      const saved = JSON.parse(replay.after_json);
+      if (!sameInvestment(saved, value)) throw new HttpError(409, 'Esta tentativa já foi usada. Atualize os dados antes de salvar.');
+      return { investments: saved };
+    }
+    const row = await db.prepare("SELECT * FROM investment_reserve WHERE id = 'main'").first();
+    const before = investmentValue(row);
+    if (before.version !== input.version) throw new HttpError(409, 'Os investimentos foram alterados em outro acesso. Atualize antes de salvar.');
+    const now = new Date().toISOString();
+    const saved = { ...value, version: before.version + 1, updatedAt: now };
+    const values = [Math.round(value.amount * 100), Math.round(value.monthlyContribution * 100), Math.round(value.monthlyRate * 100), value.months, now, operation];
+    const mutation = row
+      ? db.prepare(`UPDATE investment_reserve SET amount_cents = ?, contribution_cents = ?, monthly_rate_bps = ?, months = ?,
+          updated_at = ?, last_operation = ?, version = version + 1 WHERE id = 'main' AND version = ?`).bind(...values, before.version)
+      : db.prepare(`INSERT OR IGNORE INTO investment_reserve (id, amount_cents, contribution_cents, monthly_rate_bps, months, updated_at, last_operation, version)
+          VALUES ('main', ?, ?, ?, ?, ?, ?, 1)`).bind(...values);
+    const detail = `Guardado: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(saved.amount)} · Aporte mensal: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(saved.monthlyContribution)} · ${saved.monthlyRate}% ao mês · ${saved.months} meses`;
+    const audit = db.prepare(`INSERT OR IGNORE INTO activity (id, action, detail, entry_id, before_json, after_json, at)
+      SELECT ?, 'Investimentos atualizados', ?, NULL, ?, ?, ? FROM investment_reserve WHERE id = 'main' AND last_operation = ?`)
+      .bind(operation, detail, row ? JSON.stringify(before) : null, JSON.stringify(saved), now, operation);
+    const results = await db.batch([mutation, audit]);
+    if (!results[0].meta.changes) {
+      const completed = await db.prepare("SELECT after_json FROM activity WHERE id = ? AND action = 'Investimentos atualizados'").bind(operation).first();
+      if (completed && sameInvestment(JSON.parse(completed.after_json), value)) return { investments: JSON.parse(completed.after_json) };
+      throw new HttpError(409, 'Os investimentos foram alterados em outro acesso. Atualize antes de salvar.');
+    }
+    return { investments: saved };
   }
   if (pathname === '/api/logs' && request.method === 'GET') {
     const kind = url.searchParams.get('kind') === 'visits' ? 'visits' : 'activity';

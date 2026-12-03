@@ -42,12 +42,24 @@ export function calculateTotals(entries) {
   }
   return { income: income / 100, expense: expense / 100, balance: (income - expense) / 100 };
 }
-export function parseMoney(value) {
+export function parseMoney(value, { allowZero = false } = {}) {
   const text = String(value ?? '').trim().replace(/^R\$\s*/, '').replace(/\s/g, '');
   let normalized;
   if (/^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$/.test(text)) normalized = text.replace(/\./g, '').replace(',', '.');
   else if (/^\d+(?:\.\d{1,2})?$/.test(text)) normalized = text;
   else return null;
   const amount = Number(normalized);
-  return Number.isFinite(amount) && amount > 0 && amount <= 1e12 ? Math.round(amount * 100) / 100 : null;
+  return Number.isFinite(amount) && (allowZero ? amount >= 0 : amount > 0) && amount <= 1e12 ? Math.round(amount * 100) / 100 : null;
+}
+export function projectInvestments({ amount, monthlyContribution, monthlyRate, months }) {
+  if (![amount, monthlyContribution, monthlyRate].every(Number.isFinite) || amount < 0 || monthlyContribution < 0
+    || monthlyRate < -100 || monthlyRate > 100 || !Number.isInteger(months) || months < 1 || months > 120) {
+    throw new RangeError('Confira os valores da simulação.');
+  }
+  const rate = monthlyRate / 100;
+  const invested = amount + monthlyContribution * months;
+  const change = rate ? Math.expm1(months * Math.log1p(rate)) : 0;
+  const future = rate ? amount * (change + 1) + monthlyContribution * change / rate : invested;
+  const round = value => Math.round(value * 100) / 100;
+  return { total: round(future), invested: round(invested), estimatedReturn: round(future - invested) };
 }

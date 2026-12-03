@@ -2,13 +2,15 @@
 
 [Abrir o painel](https://btgforbies.github.io/Sistema_Financeiro/)
 
-Entradas, saídas, recorrências, saldo mensal e registros públicos de acesso. A edição usa uma senha compartilhada e não depende de e-mail. A senha é validada no servidor; os arquivos públicos não contêm seu valor.
+Entradas, saídas, recorrências, saldo mensal, investimentos guardados e registros públicos de acesso. A edição usa uma senha compartilhada e não depende de e-mail. A senha é validada no servidor; os arquivos públicos não contêm seu valor.
 
 ## Dados
 
 O painel no GitHub Pages usa a API indicada em `config.json`. A API em `api/worker.js` grava os lançamentos e o histórico em um banco D1 persistente, que permanece separado das publicações de código. Cada alteração e seu registro são salvos na mesma transação. Edições com uma versão antiga do lançamento são recusadas para evitar sobrescrever mudanças de outro acesso. Exclusões podem ser restauradas em **Atividades** por quem entrar com a senha.
 
 Os valores e logs são públicos. Os acessos não têm vínculo com e-mail e não guardam IP no histórico. As sessões de edição duram até 12 horas; as tentativas incorretas de senha têm limite.
+
+Os investimentos ficam em um registro separado dos lançamentos mensais. O cartão mostra o valor guardado somado ao saldo do mês e uma projeção opcional com aporte mensal, taxa mensal informada pelo usuário e prazo. A taxa começa em zero. A projeção considera aportes no fim de cada mês e não desconta impostos ou taxas.
 
 ## Desenvolvimento local
 
