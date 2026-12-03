@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#080e20">
   <meta name="description" content="Financeiro Tigas: salário, contas fixas e gastos do mês em um só lugar.">
   <title>Financeiro Tigas</title>
-  <link rel="stylesheet" href="./styles.css?v=salario-azul-1">
-  <script src="./app.js?v=salario-azul-1" type="module"></script>
+  <link rel="stylesheet" href="./styles.css?v=gasto-rapido-1">
+  <script src="./app.js?v=gasto-rapido-1" type="module"></script>
 </head>
 <body>
   <main class="app">
@@ -27,6 +27,16 @@
     <div id="status" class="status" role="status" aria-live="polite" hidden><span id="statusText"></span><button id="retryButton" class="text-button">Tentar novamente</button></div>
 
     <section id="dataPanel" class="tab-panel" role="tabpanel" aria-labelledby="dataTab">
+      <section id="quickExpenseCard" class="card quick-expense-card" aria-labelledby="quickExpenseHeading">
+        <div class="quick-expense-heading"><h2 id="quickExpenseHeading">Adicionar gasto</h2><button id="quickExpenseDetails" type="button" class="text-button" disabled>Mais detalhes</button></div>
+        <form id="quickExpenseForm" class="quick-expense-form">
+          <div class="quick-value-field"><label for="quickAmount">Valor</label><div class="quick-money-input"><span aria-hidden="true">R$</span><input id="quickAmount" name="amount" type="text" inputmode="decimal" autocomplete="off" maxlength="24" placeholder="0,00" required disabled></div></div>
+          <div class="quick-description-field"><label for="quickTitle">Descrição <span>(opcional)</span></label><input id="quickTitle" name="title" maxlength="80" placeholder="Ex.: Almoço" disabled></div>
+          <div class="quick-category-field"><label for="quickCategory">Categoria</label><select id="quickCategory" name="category" disabled><option>Outros</option></select></div>
+          <button id="quickExpenseSave" class="primary-button quick-expense-save" type="submit" disabled>Salvar gasto</button>
+        </form>
+        <p id="quickExpenseError" class="field-error" role="alert"></p>
+      </section>
       <div class="hero">
         <div><div class="hero-label">Disponível no mês</div><strong class="hero-value" id="balance">—</strong></div>
         <div class="hero-foot"><div>Salário<strong id="heroSalary">—</strong></div><div>Contas fixas<strong id="heroFixed">—</strong></div><div>Gastos do mês<strong id="heroSpent" class="pink">—</strong></div><div id="heroOtherWrap" hidden>Outras entradas<strong id="heroOther">—</strong></div></div>
@@ -34,19 +44,19 @@
       <div class="content-grid">
         <div class="stack">
           <section class="card salary-card">
-            <div class="card-title"><div><h2>Seu salário</h2><p id="salarySubtitle">Valor recebido neste mês</p></div><button id="editSalary" class="text-button" disabled>Editar</button></div>
+            <div class="card-title"><div><h2>Seu salário</h2><p id="salarySubtitle">Repetido automaticamente nos outros meses</p></div><button id="editSalary" class="text-button" disabled>Editar</button></div>
             <form id="salaryForm">
-              <label class="salary-label" for="salaryAmount">Salário do mês</label>
+              <label class="salary-label" for="salaryAmount">Salário mensal</label>
               <div class="salary-field"><span aria-hidden="true">R$</span><input id="salaryAmount" name="salary" type="number" min="0.01" max="1000000000000" step="0.01" inputmode="decimal" placeholder="0,00" required disabled></div>
               <div class="salary-actions" id="salaryActions" hidden><button id="salarySave" class="primary-button" type="submit">Salvar salário</button><button id="addIncome" class="text-button" type="button">+ Outra entrada</button></div>
               <p id="salaryError" class="field-error" role="alert"></p>
             </form>
           </section>
           <section id="otherIncomeSection" class="card" hidden><div class="card-title"><div><h2>Outras entradas</h2></div></div><div id="otherIncomeList" class="item-list"></div></section>
-          <section class="card">
-            <div class="card-title"><div><h2>Contas fixas</h2><p>Despesas que se repetem todo mês</p></div><button id="addFixed" class="text-button" disabled>+ Adicionar</button></div>
-            <div id="fixedList" class="item-list"><div class="empty">Carregando contas…</div></div>
-          </section>
+          <details id="fixedSection" class="card compact-fixed">
+            <summary><span class="fixed-heading"><strong>Contas fixas</strong><small id="fixedCount">—</small></span><strong id="fixedTotal">—</strong><span class="fixed-chevron" aria-hidden="true">⌄</span></summary>
+            <div class="fixed-content"><div id="fixedList" class="item-list"><div class="empty">Carregando contas…</div></div><button id="addFixed" class="text-button" disabled>+ Adicionar conta fixa</button></div>
+          </details>
         </div>
         <section class="card summary-card">
           <div class="card-title"><div><h2>Resumo rápido</h2><p>Como está o seu mês agora</p></div><span class="card-symbol" aria-hidden="true">◈</span></div>

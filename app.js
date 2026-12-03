@@ -1,13 +1,12 @@
-import { monthKey, entriesForMonth, calculateTotals } from './finance-model.js';
+import { monthKey, entriesForMonth, calculateTotals, isSalary, parseMoney } from './finance-model.js?v=gasto-rapido-1';
 
 const $ = id => document.getElementById(id);
 const money = value => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const colors = ['#62b4ff', '#6f89ff', '#9b8dff', '#5ce0df', '#e6a4e8', '#f4b47e', '#75cfc2', '#8bafd8'];
 const defaultCategories = ['Transporte', 'Lanche', 'Mercado', 'Moradia', 'Saúde', 'Lazer', 'Educação', 'Salário', 'Outros'];
-const normalized = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-const isSalary = entry => entry.type === 'income' && (normalized(entry.category) === 'salario' || normalized(entry.title) === 'salario');
 const salaryDrafts = new Map();
+const quickDrafts = new Map();
 const storage = {
   get(key) { try { return sessionStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { sessionStorage.setItem(key, value); } catch {} },
@@ -29,6 +28,10 @@ let resumeForm = false;
 let resumeNewEntry = null;
 let focusSalaryAfterLogin = false;
 let displayedSalary = null;
+let quickSaving = false;
+let resumeQuickExpense = false;
+let resumeQuickDetails = false;
+let entryQuickMonth = null;
 
 function status(message = '') {
   $('statusText').textContent = message;
@@ -87,11 +90,12 @@ function render() {
   for (const id of ['addFixed', 'addExpense', 'editSalary']) $(id).disabled = !ready;
   $('salaryAmount').disabled = !token || !ready;
   $('salaryActions').hidden = !token || !ready;
+  renderQuickExpense();
   if (!state) return;
   const entries = entriesForMonth(state.entries, month);
   const totals = calculateTotals(entries);
   const salaries = entries.filter(isSalary);
-  const primarySalary = salaries.slice().sort((a, b) => Number(a.recurring) - Number(b.recurring) || b.createdAt.localeCompare(a.createdAt))[0] || null;
+  const primarySalary = salaries.find(entry => entry.salaryBase) || null;
   const fixed = entries.filter(entry => entry.type === 'expense' && entry.recurring);
   const expenses = entries.filter(entry => entry.type === 'expense' && !entry.recurring);
   const otherIncome = entries.filter(entry => entry.type === 'income' && entry.id !== primarySalary?.id);
@@ -105,8 +109,10 @@ function render() {
   const draft = token && salaryDrafts.get(month);
   if (!draft) displayedSalary = primarySalary;
   $('salaryAmount').value = draft ? draft.value : primarySalary?.amount ?? '';
-  $('salarySubtitle').textContent = primarySalary?.recurring ? `Recebimento mensal desde ${formatDate(primarySalary.date)}` : 'Valor recebido neste mês';
-  $('editSalary').textContent = token && primarySalary ? 'Detalhes' : 'Editar';
+  $('salarySubtitle').textContent = 'Repetido automaticamente nos outros meses';
+  $('editSalary').textContent = 'Editar';
+  $('fixedCount').textContent = `${fixed.length} ${fixed.length === 1 ? 'conta' : 'contas'}`;
+  $('fixedTotal').textContent = money(sum(fixed));
   $('fixedList').innerHTML = fixed.length ? fixed.map(recordMarkup).join('') : empty('Nenhuma conta fixa', 'Adicione aluguel, internet ou outra despesa mensal.', '▣');
   $('otherIncomeSection').hidden = !otherIncome.length;
   $('otherIncomeList').innerHTML = otherIncome.map(recordMarkup).join('');
@@ -149,6 +155,83 @@ function populateCategories(selected = 'Outros') {
   const categories = [...new Set([...defaultCategories, ...(state?.entries || []).map(entry => entry.category), selected])].filter(value => value && value !== '__new');
   $('entryCategory').innerHTML = categories.map(category => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('') + '<option value="__new">+ Nova categoria</option>';
   $('entryCategory').value = selected;
+}
+function quickDraft(targetMonth = month) {
+  if (!quickDrafts.has(targetMonth)) quickDrafts.set(targetMonth, { id: crypto.randomUUID(), amount: '', title: '',
+    category: storage.get('tigas-quick-category') || 'Outros', date: null });
+  return quickDrafts.get(targetMonth);
+}
+function renderQuickExpense() {
+  const draft = quickDraft();
+  const categories = [...new Set(['Outros', ...defaultCategories.filter(category => category !== 'Salário'),
+    ...(state?.entries || []).filter(entry => entry.type === 'expense').map(entry => entry.category), draft.category])];
+  $('quickCategory').innerHTML = categories.map(category => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
+  $('quickAmount').value = draft.amount;
+  $('quickTitle').value = draft.title;
+  $('quickCategory').value = draft.category;
+  for (const id of ['quickAmount', 'quickTitle', 'quickCategory', 'quickExpenseSave', 'quickExpenseDetails']) $(id).disabled = !ready || saving;
+  $('quickExpenseSave').textContent = quickSaving ? 'Salvando…' : 'Salvar gasto';
+}
+function rememberQuickDraft() {
+  Object.assign(quickDraft(), { amount: $('quickAmount').value, title: $('quickTitle').value, category: $('quickCategory').value });
+  $('quickAmount').setCustomValidity('');
+  $('quickExpenseError').textContent = '';
+}
+function dateForMonth(targetMonth) {
+  return targetMonth === monthKey(new Date()) ? new Date().toLocaleDateString('sv-SE') : `${targetMonth}-01`;
+}
+function startQuickExpense() {
+  setTab('data');
+  $('quickExpenseCard').scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  $('quickAmount').focus();
+}
+async function saveQuickExpense() {
+  if (saving || !ready) return;
+  rememberQuickDraft();
+  const targetMonth = month;
+  const draft = quickDraft(targetMonth);
+  const amount = parseMoney(draft.amount);
+  if (amount === null) {
+    $('quickExpenseError').textContent = 'Informe um valor válido, como 12,50.';
+    $('quickAmount').setCustomValidity('Informe um valor válido.');
+    $('quickAmount').focus();
+    return;
+  }
+  draft.date ||= dateForMonth(targetMonth);
+  if (!token) { resumeQuickExpense = true; openLogin(); return; }
+  saving = true;
+  quickSaving = true;
+  ++loadSequence;
+  renderQuickExpense();
+  const input = { id: draft.id, type: 'expense', amount, title: draft.title.trim() || (draft.category === 'Outros' ? 'Gasto' : draft.category),
+    category: draft.category, date: draft.date, recurring: false, note: '' };
+  try {
+    const saved = await request('/api/entries', { method: 'POST', body: JSON.stringify(input) });
+    state.entries = state.entries.filter(entry => entry.id !== saved.entry.id).concat(saved.entry);
+    storage.set('tigas-quick-category', draft.category);
+    quickDrafts.set(targetMonth, { id: crypto.randomUUID(), amount: '', title: '', category: draft.category, date: null });
+    $('quickExpenseError').textContent = '';
+    render();
+    toast('Gasto salvo.');
+    loadState();
+  } catch (error) {
+    $('quickExpenseError').textContent = error.message;
+    if (error.status === 401) { resumeQuickExpense = true; openLogin(); }
+  } finally {
+    saving = false;
+    quickSaving = false;
+    renderQuickExpense();
+    if (month === targetMonth && !$('dataPanel').hidden && !$('adminDialog').open) $('quickAmount').focus();
+  }
+}
+function openQuickDetails() {
+  rememberQuickDraft();
+  if (!token) { resumeQuickDetails = true; openLogin(); return; }
+  const draft = quickDraft();
+  openEntry({ id: draft.id, version: null, type: 'expense', title: draft.title, amount: parseMoney(draft.amount) || '',
+    category: draft.category, date: draft.date || dateForMonth(month), recurring: false, note: '' });
+  entryQuickMonth = month;
+  $('entryDialogTitle').textContent = 'Novo gasto';
 }
 function renderTimeline(entries) {
   if (!entries.length) {
@@ -218,6 +301,7 @@ async function loadLogs(append = false) {
   finally { button.disabled = false; }
 }
 function openEntry(entry = null, kind = 'expense') {
+  entryQuickMonth = null;
   $('entryForm').reset();
   entryId = entry?.id || crypto.randomUUID();
   entryVersion = entry?.version || null;
@@ -228,7 +312,7 @@ function openEntry(entry = null, kind = 'expense') {
   $('newCategory').required = false;
   $('entryForm').querySelector(`[name="type"][value="${kind === 'income' ? 'income' : 'expense'}"]`).checked = true;
   $('entryRecurring').checked = kind === 'fixed';
-  $('entryDate').value = entry?.date || (month === monthKey(new Date()) ? new Date().toLocaleDateString('sv-SE') : `${month}-01`);
+  $('entryDate').value = entry?.date || dateForMonth(month);
   if (entry) {
     $('entryForm').querySelector(`[name="type"][value="${entry.type}"]`).checked = true;
     $('entryTitle').value = entry.title;
@@ -249,15 +333,26 @@ function openLogin() {
 $('retryButton').addEventListener('click', () => initialize());
 $('prevMonth').addEventListener('click', () => {
   const [year, number] = month.split('-').map(Number);
-  month = monthKey(new Date(year, number - 2, 1)); $('salaryError').textContent = ''; render();
+  month = monthKey(new Date(year, number - 2, 1)); $('salaryError').textContent = ''; $('quickExpenseError').textContent = ''; render();
 });
 $('nextMonth').addEventListener('click', () => {
   const [year, number] = month.split('-').map(Number);
-  month = monthKey(new Date(year, number, 1)); $('salaryError').textContent = ''; render();
+  month = monthKey(new Date(year, number, 1)); $('salaryError').textContent = ''; $('quickExpenseError').textContent = ''; render();
 });
+function cancelLoginIntent() {
+  resumeQuickExpense = false;
+  resumeQuickDetails = false;
+  resumeNewEntry = null;
+  focusSalaryAfterLogin = false;
+  resumeForm = false;
+}
 document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => {
-  if (!saving) button.closest('dialog').close();
+  if (!saving) {
+    if (button.closest('dialog').id === 'adminDialog') cancelLoginIntent();
+    button.closest('dialog').close();
+  }
 }));
+$('adminDialog').addEventListener('cancel', cancelLoginIntent);
 $('entryDialog').addEventListener('cancel', event => { if (saving) event.preventDefault(); });
 $('adminButton').addEventListener('click', async () => {
   if (!token) { openLogin(); return; }
@@ -279,7 +374,9 @@ $('adminForm').addEventListener('submit', async event => {
     $('adminDialog').close();
     $('adminForm').reset();
     render();
-    if (resumeForm) { resumeForm = false; $('entryDialog').showModal(); }
+    if (resumeQuickExpense) { resumeQuickExpense = false; await saveQuickExpense(); }
+    else if (resumeQuickDetails) { resumeQuickDetails = false; openQuickDetails(); }
+    else if (resumeForm) { resumeForm = false; $('entryDialog').showModal(); }
     else if (resumeNewEntry) { const kind = resumeNewEntry; resumeNewEntry = null; openEntry(null, kind); }
     else if (focusSalaryAfterLogin) { focusSalaryAfterLogin = false; $('salaryAmount').focus(); }
   } catch (error) { $('adminError').textContent = error.message; }
@@ -290,14 +387,19 @@ function addEntry(kind) {
   else { resumeNewEntry = kind; openLogin(); }
 }
 $('addButton').addEventListener('click', () => addEntry('expense'));
-$('addExpense').addEventListener('click', () => addEntry('expense'));
+$('addExpense').addEventListener('click', startQuickExpense);
 $('addFixed').addEventListener('click', () => addEntry('fixed'));
 $('addIncome').addEventListener('click', () => addEntry('income'));
 $('editSalary').addEventListener('click', () => {
   if (!token) { focusSalaryAfterLogin = true; openLogin(); }
-  else if (displayedSalary) openEntry(displayedSalary);
   else $('salaryAmount').focus();
 });
+for (const id of ['quickAmount', 'quickTitle', 'quickCategory']) {
+  $(id).addEventListener('input', rememberQuickDraft);
+  $(id).addEventListener('change', rememberQuickDraft);
+}
+$('quickExpenseForm').addEventListener('submit', event => { event.preventDefault(); saveQuickExpense(); });
+$('quickExpenseDetails').addEventListener('click', openQuickDetails);
 $('entryCategory').addEventListener('change', () => {
   const custom = $('entryCategory').value === '__new';
   $('newCategoryField').hidden = !custom;
@@ -305,15 +407,19 @@ $('entryCategory').addEventListener('change', () => {
   $('newCategory').required = custom;
   if (custom) $('newCategory').focus();
 });
+function salaryDraft(value) {
+  const ownEntry = displayedSalary && !displayedSalary.salaryInherited ? displayedSalary : null;
+  return { value, entry: ownEntry, template: displayedSalary, id: ownEntry?.id || crypto.randomUUID() };
+}
 $('salaryAmount').addEventListener('input', () => {
   const previous = salaryDrafts.get(month);
-  salaryDrafts.set(month, { value: $('salaryAmount').value, entry: previous ? previous.entry : displayedSalary, id: previous?.id || displayedSalary?.id || crypto.randomUUID() });
+  salaryDrafts.set(month, previous ? { ...previous, value: $('salaryAmount').value } : salaryDraft($('salaryAmount').value));
 });
 $('salaryForm').addEventListener('submit', async event => {
   event.preventDefault();
   if (saving || !token) return;
   const targetMonth = month;
-  const draft = salaryDrafts.get(month) || { value: $('salaryAmount').value, entry: displayedSalary, id: displayedSalary?.id || crypto.randomUUID() };
+  const draft = salaryDrafts.get(month) || salaryDraft($('salaryAmount').value);
   salaryDrafts.set(month, draft);
   const amount = Number(draft.value);
   if (!Number.isFinite(amount) || amount <= 0) { $('salaryError').textContent = 'Informe o valor do seu salário.'; return; }
@@ -323,7 +429,10 @@ $('salaryForm').addEventListener('submit', async event => {
   $('salarySave').textContent = 'Salvando…';
   $('salaryAmount').disabled = true;
   $('salaryError').textContent = '';
-  const input = draft.entry ? { ...draft.entry, amount } : { id: draft.id, type: 'income', title: 'Salário', category: 'Salário', amount, date: `${targetMonth}-01`, recurring: false, note: '' };
+  renderQuickExpense();
+  const input = draft.entry ? { ...draft.entry, amount, recurring: true }
+    : { id: draft.id, type: 'income', title: draft.template?.title || 'Salário', category: draft.template?.category || 'Salário',
+      amount, date: `${targetMonth}-01`, recurring: true, note: draft.template?.note || '' };
   try {
     const saved = await request(draft.entry ? `/api/entries/${draft.entry.id}` : '/api/entries', { method: draft.entry ? 'PUT' : 'POST', body: JSON.stringify(input) });
     state.entries = state.entries.filter(entry => entry.id !== saved.entry.id).concat(saved.entry);
@@ -334,7 +443,7 @@ $('salaryForm').addEventListener('submit', async event => {
   } catch (error) {
     $('salaryError').textContent = error.message;
     if (error.status === 401) { focusSalaryAfterLogin = true; openLogin(); }
-  } finally { saving = false; $('salarySave').disabled = false; $('salaryAmount').disabled = !token || !ready; $('salarySave').textContent = 'Salvar salário'; }
+  } finally { saving = false; $('salarySave').disabled = false; $('salaryAmount').disabled = !token || !ready; $('salarySave').textContent = 'Salvar salário'; renderQuickExpense(); }
 });
 $('entryForm').addEventListener('submit', async event => {
   event.preventDefault();
@@ -344,13 +453,20 @@ $('entryForm').addEventListener('submit', async event => {
   const button = $('entrySubmit');
   button.disabled = true;
   button.textContent = 'Salvando…';
+  renderQuickExpense();
   const form = new FormData(event.currentTarget);
   const category = form.get('category') === '__new' ? String(form.get('newCategory') || '').trim() : form.get('category');
   const input = { id: entryId, version: entryVersion, type: form.get('type'), title: form.get('title'), amount: Number(form.get('amount')),
     date: form.get('date'), category, note: form.get('note'), recurring: form.has('recurring') };
+  if (isSalary(input)) input.recurring = true;
   try {
     const saved = await request(entryVersion ? `/api/entries/${entryId}` : '/api/entries', { method: entryVersion ? 'PUT' : 'POST', body: JSON.stringify(input) });
     state.entries = state.entries.filter(entry => entry.id !== saved.entry.id).concat(saved.entry);
+    if (entryQuickMonth) {
+      storage.set('tigas-quick-category', saved.entry.category);
+      quickDrafts.delete(entryQuickMonth);
+      entryQuickMonth = null;
+    }
     month = saved.entry.date.slice(0, 7);
     $('entryDialog').close();
     render();
@@ -359,7 +475,7 @@ $('entryForm').addEventListener('submit', async event => {
   } catch (error) {
     $('entryError').textContent = error.message;
     if (error.status === 401) { resumeForm = true; $('entryDialog').close(); openLogin(); }
-  } finally { saving = false; button.disabled = false; button.textContent = 'Salvar lançamento'; }
+  } finally { saving = false; button.disabled = false; button.textContent = 'Salvar lançamento'; renderQuickExpense(); }
 });
 async function handleRecordClick(event) {
   const edit = event.target.closest('[data-edit]');
@@ -367,8 +483,13 @@ async function handleRecordClick(event) {
   if (!token || (!edit && !remove)) return;
   const entry = state.entries.find(entry => entry.id === (edit?.dataset.edit || remove.dataset.delete));
   if (!entry) return;
-  if (edit) { openEntry(entry); return; }
-  if (!confirm(`Excluir “${entry.title}”${entry.recurring ? ' de todos os meses' : ''}?`)) return;
+  if (edit) {
+    const shown = entriesForMonth(state.entries, month).find(row => row.id === entry.id);
+    if (shown?.salaryBase && shown.salaryInherited) openEntry({ ...entry, id: crypto.randomUUID(), version: null, date: `${month}-01`, recurring: true });
+    else openEntry(entry);
+    return;
+  }
+  if (!confirm(`Excluir “${entry.title}”${entry.recurring || isSalary(entry) ? ' de todos os meses' : ''}?`)) return;
   remove.disabled = true;
   ++loadSequence;
   try {

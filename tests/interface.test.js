@@ -8,7 +8,7 @@ import * as financeModel from '../finance-model.js';
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const script = (await readFile(new URL('../app.js', import.meta.url), 'utf8'))
-  .replace(/^import .*?;\s*/, 'const { monthKey, entriesForMonth, calculateTotals } = window.financeModel;\n');
+  .replace(/^import\s+\{([^}]+)\}\s+from\s+[^;]+;\s*/, (_, names) => `const {${names}} = window.financeModel;\n`);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check) {
   for (let attempt = 0; attempt < 100; attempt++) { if (check()) return; await pause(10); }
@@ -104,6 +104,8 @@ test('salário em destaque, contas fixas e categorias salvam os valores no mês 
     await until(() => /5\.200,00/.test(a.element('balance').textContent) && !a.element('salarySave').disabled);
     assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM entries').get().total, 1);
     assert.equal(db.sqlite.prepare('SELECT version FROM entries').get().version, 2);
+    assert.equal(a.element('fixedSection').open, false);
+    a.element('fixedSection').open = true;
     a.element('addFixed').click();
     assert.equal(a.element('entryRecurring').checked, true);
     assert.equal(a.element('entryCategory').tagName, 'SELECT');
@@ -116,19 +118,21 @@ test('salário em destaque, contas fixas e categorias salvam os valores no mês 
     a.submit('entryForm');
     await until(() => a.element('fixedList').textContent.includes('Internet') && !a.element('entrySubmit').disabled);
     assert.match(a.element('heroFixed').textContent, /150,00/);
+    assert.match(a.element('fixedTotal').textContent, /150,00/);
+    assert.equal(a.element('fixedCount').textContent, '1 conta');
     assert.equal(a.element('expenseCount').textContent, '0 lançamentos');
     a.element('addExpense').click();
-    assert.equal(a.element('entryRecurring').checked, false);
-    a.element('entryTitle').value = 'Compras do mês';
-    a.element('entryAmount').value = '300';
-    a.element('entryCategory').value = 'Mercado';
-    a.submit('entryForm');
-    await until(() => /4\.750,00/.test(a.element('balance').textContent) && !a.element('entrySubmit').disabled);
+    assert.equal(a.window.document.activeElement, a.element('quickAmount'));
+    a.element('quickTitle').value = 'Compras do mês';
+    a.element('quickAmount').value = '300';
+    a.element('quickCategory').value = 'Mercado';
+    a.submit('quickExpenseForm');
+    await until(() => /4\.750,00/.test(a.element('balance').textContent) && !a.element('quickExpenseSave').disabled);
     assert.match(a.element('expenseList').textContent, /Compras do mês/);
     assert.match(a.element('categoryBars').textContent, /Serviços/);
     a.element('nextMonth').click();
-    assert.equal(a.element('salaryAmount').value, '');
-    assert.match(a.element('balance').textContent, /150,00/);
+    assert.equal(a.element('salaryAmount').value, '5200');
+    assert.match(a.element('balance').textContent, /5\.050,00/);
     changeSalary('5400');
     await until(() => /5\.250,00/.test(a.element('balance').textContent) && !a.element('salarySave').disabled);
     assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS total FROM entries WHERE category = 'Salário'").get().total, 2);
@@ -152,5 +156,65 @@ test('salário em destaque, contas fixas e categorias salvam os valores no mês 
     assert.equal(a.element('salaryAmount').value, '5200');
     assert.match(a.element('heroOther').textContent, /250,00/);
     assert.match(a.element('balance').textContent, /5\.000,00/);
+  } finally { a.close(); db.close(); }
+});
+
+test('gasto rápido exige apenas o valor, pede senha e evita duplicação ao repetir uma tentativa', async () => {
+  const db = new LocalD1(':memory:');
+  db.sqlite.exec(await readFile(new URL('../api/drizzle/0000_finance.sql', import.meta.url), 'utf8'));
+  const a = openBrowser({ DB: db, ADMIN_PASSWORD: 'password-for-tests' });
+  try {
+    await until(() => !a.element('quickAmount').disabled);
+    a.element('quickAmount').value = '12,50';
+    a.submit('quickExpenseForm');
+    await until(() => a.element('adminDialog').open);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM entries').get().total, 0);
+    a.element('adminToken').value = 'password-for-tests';
+    a.submit('adminForm');
+    await until(() => a.element('expenseList').textContent.includes('12,50') && !a.element('quickExpenseSave').disabled);
+    const first = db.sqlite.prepare('SELECT * FROM entries').get();
+    assert.equal(first.title, 'Gasto');
+    assert.equal(first.recurring, 0);
+    assert.equal(first.date, new Date().toLocaleDateString('sv-SE'));
+    assert.equal(a.element('quickAmount').value, '');
+    assert.equal(a.window.document.activeElement, a.element('quickAmount'));
+    a.element('quickAmount').value = '25';
+    a.element('quickTitle').value = 'Táxi';
+    a.element('quickCategory').value = 'Transporte';
+    a.submit('quickExpenseForm');
+    a.submit('quickExpenseForm');
+    await until(() => a.element('expenseList').textContent.includes('Táxi') && !a.element('quickExpenseSave').disabled);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM entries').get().total, 2);
+    const originalFetch = a.window.fetch;
+    let loseResponse = true;
+    a.window.fetch = async (url, options = {}) => {
+      const response = await originalFetch(url, options);
+      if (url.endsWith('/api/entries') && options.method === 'POST' && loseResponse) {
+        loseResponse = false;
+        throw new TypeError('Resposta perdida após o banco confirmar.');
+      }
+      return response;
+    };
+    a.element('quickAmount').value = '8,75';
+    a.element('quickTitle').value = 'Café';
+    a.element('quickCategory').value = 'Lanche';
+    a.submit('quickExpenseForm');
+    await until(() => a.element('quickExpenseError').textContent && !a.element('quickExpenseSave').disabled);
+    assert.equal(a.element('quickAmount').value, '8,75');
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM entries').get().total, 3);
+    a.submit('quickExpenseForm');
+    await until(() => a.element('expenseList').textContent.includes('Café') && !a.element('quickExpenseSave').disabled);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM entries').get().total, 3);
+    assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM activity').get().total, 3);
+    a.element('quickAmount').value = '19,90';
+    a.element('quickTitle').value = 'Com observação';
+    a.element('quickExpenseDetails').click();
+    assert.equal(a.element('entryDialog').open, true);
+    assert.equal(a.element('entryAmount').value, '19.9');
+    a.element('entryNote').value = 'Pago';
+    a.submit('entryForm');
+    await until(() => a.element('expenseList').textContent.includes('Com observação') && !a.element('entrySubmit').disabled);
+    assert.equal(a.element('quickAmount').value, '');
+    assert.equal(db.sqlite.prepare("SELECT note FROM entries WHERE title = 'Com observação'").get().note, 'Pago');
   } finally { a.close(); db.close(); }
 });
